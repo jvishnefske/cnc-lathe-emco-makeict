@@ -7,7 +7,7 @@ use cnc_physical::lathe::{
     Abort, Input, Lathe, Out, Outs, INDEX, MOVE, REFERENCE, SPIN, SPIN_STOP,
 };
 use middleware::wasm_abi::machine::{Digital, Position, QueueState, Setpoint};
-use mw_posix_node::driver::sim::{SimConfig, SimDriver};
+use cnc_sim::{SimConfig, SimDriver};
 use mw_posix_node::driver::Driver;
 use recipe_core::phase::{Command, PhaseState};
 

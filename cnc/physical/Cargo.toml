@@ -21,6 +21,8 @@ cnc-model = { workspace = true, features = ["alloc"] }
 serde_json.workspace = true
 
 [dev-dependencies]
-# mw-posix-node's simulator, to run the model against a machine on the host.
+# cnc-sim (the simulated lathe, an mw-posix-node driver), to run the model
+# against a machine on the host.
 mw-posix-node.workspace = true
+cnc-sim.workspace = true
 cnc-model = { workspace = true, features = ["alloc"] }

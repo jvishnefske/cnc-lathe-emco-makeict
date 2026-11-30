@@ -14,15 +14,15 @@
     };
     # The middleware the KD240 runs on (github.com/jvishnefske/middleware):
     # pub/sub, req/resp and kv, signed payloads and their trust, the S88
-    # recipe core, and the POSIX node that hosts payloads. Pinned to a
-    # commit by flake.lock.
+    # recipe core, and the POSIX node that hosts payloads.
     #
-    # Pinned to a commit of stack/posix-node (the posix-node rename and
-    # ABI 8 on stack/signed-updates). Against a local checkout:
+    # Tracks middleware's main; flake.lock holds the commit, and
+    # `nix flake update middleware` moves it to main's head. Against a
+    # local checkout:
     #   nix build … --override-input middleware git+file://$PWD/../middleware
     # (`just dev-middleware` in kd240/justfile).
     middleware = {
-      url = "github:jvishnefske/middleware/514f9747c114f70058361db13365f5efd806775e";
+      url = "github:jvishnefske/middleware/main";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.rust-overlay.follows = "rust-overlay";
     };
@@ -56,11 +56,11 @@
             if fromMiddleware then middleware.packages.x86_64-linux.zenohd
             else nixpkgs.legacyPackages.x86_64-linux.zenoh;
           # The claim link (services.emco-mesh.claimLink) gives each node a
-          # PTY as its local serial port. posix-node opens one only from
-          # middleware bc80998 (W4b-0, not pushed); the pinned 514f974 fails
-          # on it (ENOTTY deasserting RTS) and the node would exit and
-          # restart for ever. Set true with the pin bump (BRINGUP.md step 2).
-          ptyLocalSerial = false;
+          # PTY as its local serial port. middleware's main opens one (its
+          # gateway's open_serial ignores ENOTTY on the modem lines, the
+          # fix of bc80998); 514f974 failed on it and the node restarted for
+          # ever (BRINGUP.md step 2).
+          ptyLocalSerial = true;
         };
     in
     {

@@ -5,11 +5,27 @@
 #   zenohd                 a Zenoh router on LOOPBACK ONLY (tcp/127.0.0.1:7447):
 #                          the node's gateways, the lathe service and the fleet
 #                          agent meet here. Nothing off the board can publish
-#                          on it, so nothing off the board can command a unit
-#                          or forge the process model's state (publications
-#                          are not authenticated; cnc/README.md). Reaching it
-#                          from a browser (M7) needs a listener of its own,
-#                          with access control.
+#                          on the router itself. Reaching it from a browser
+#                          (M7) needs a listener of its own, with access
+#                          control.
+#   LAN side               (lan.enable, on by default) each node listens for
+#                          Zenoh peers on the LAN (unit tcp/0.0.0.0:7448,
+#                          process :7449), answers multicast scouts and
+#                          announces itself by DNS-SD (_mw-node._tcp), as
+#                          middleware's other posix nodes do, so `mwctl scout`
+#                          / `just lan` list the board and mwctl reaches each
+#                          node without the SSH tunnel. The firewall opens
+#                          those ports and UDP 5353/7446 (the module's
+#                          openFirewall). The listener is the node's own
+#                          session, the one its payload's downlinks
+#                          (app/unit/**, app/proc/**) subscribe on, and a
+#                          downlink takes a key from any sender: with the LAN
+#                          side on, a host on the LAN CAN publish to the
+#                          payloads (publications are not authenticated;
+#                          cnc/README.md). sys/* over Zenoh stays the
+#                          gateway's read-only default (info, log, manifest)
+#                          and sys/trust/propose (pinned only once root on
+#                          the board accepts it).
 #   emco-mesh-ids          once per boot: the two node ids, from the machine id,
 #                          into /run/emco-mesh/*.env
 #   mw-posix-node          the PHYSICAL model's node (middleware's module): its
@@ -61,6 +77,8 @@ let
   cfg = config.services.emco-mesh;
   inherit (lib) mkEnableOption mkIf mkOption types;
   router = "tcp/127.0.0.1:${toString cfg.port}";
+  # The process node's LAN listener: the one after the unit node's.
+  processLanPort = cfg.lan.port + 1;
   run = "/run/emco-mesh";
   # posix-node/src/node_id.rs: the first 8 bytes of SHA-256 over DOMAIN
   # (with its NUL) and the 32 digits of the machine id. The unit's id is
@@ -275,6 +293,24 @@ in
       description = "zenohd's port, on 127.0.0.1 only.";
     };
 
+    lan = {
+      enable = mkOption {
+        type = types.bool;
+        default = true;
+        description = ''
+          The nodes' LAN side: Zenoh listeners, scouting and DNS-SD, with the
+          firewall open for them (see the LAN side note at the top: LAN hosts
+          can then publish to the payloads' downlinks). Off: both nodes reach
+          only the loopback router.
+        '';
+      };
+      port = mkOption {
+        type = types.port;
+        default = 7448;
+        description = "The unit node's LAN listener port; the process node's is the next one.";
+      };
+    };
+
     driver = mkOption {
       type = types.enum [ "kd240" "sim" "none" ];
       default = "kd240";
@@ -282,7 +318,9 @@ in
         The physical model's control-module driver: `kd240` reads the
         board's inputs and has no outputs at all; `sim` is a simulated
         PC Turn 50 (the M6 bench test: the UI drives the simulated lathe
-        through the payloads).
+        through the payloads). middleware's main has no `sim` of its own
+        (cnc/sim has it), so `sim` needs a posixNodePackage that registers
+        it; middleware's binary fails at start with "no such driver".
       '';
     };
 
@@ -435,6 +473,8 @@ in
         enable = true;
         package = cfg.posixNodePackage;
         zenohRouter = router;
+        listen = if cfg.lan.enable then "tcp/0.0.0.0:${toString cfg.lan.port}" else null;
+        openFirewall = cfg.lan.enable;
         environment = claimEnv "unit" // {
           MW_POSIX_NODE_DRIVER = cfg.driver;
           # Phase commands and segments for this unit (the payload
@@ -460,7 +500,9 @@ in
       systemd.services.mw-posix-node-process = needsIds // {
         description = "Linux payload host: the lathe's process model";
         wantedBy = [ "multi-user.target" ];
-        environment = builtins.removeAttrs posixService.environment [ "PATH" "MW_POSIX_NODE_LOCAL_SERIAL" ] // claimEnv "process" // {
+        environment = builtins.removeAttrs posixService.environment [ "PATH" "MW_POSIX_NODE_LOCAL_SERIAL" "MW_ZENOH_LISTEN" ] // claimEnv "process" // lib.optionalAttrs cfg.lan.enable {
+          MW_ZENOH_LISTEN = "tcp/0.0.0.0:${toString processLanPort}";
+        } // {
           MW_PORT = toString (config.services.mw-posix-node.port + 1);
           MW_POSIX_NODE_STATE = "/var/lib/mw-posix-node-process";
           MW_POSIX_NODE_DRIVER = "none";
@@ -481,6 +523,10 @@ in
           EnvironmentFile = [ "${run}/process.env" "-/var/lib/mw-robot/robot.env" ];
         };
       };
+
+      # The unit node's port, DNS-SD and scouting are the module's
+      # openFirewall; the process node's listener is beside it.
+      networking.firewall.allowedTCPPorts = lib.mkIf cfg.lan.enable [ processLanPort ];
 
       systemd.services.emco-mesh-announce = {
         description = "mDNS: the lathe's payload nodes";

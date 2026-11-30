@@ -140,6 +140,17 @@ in
       description = "The lathe service's port, as announced over mDNS.";
     };
 
+    processNode = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Run the process model's node (mw-posix-node-process). It talks to the
+        unit node over the loopback zenohd, so leave it off while the unit
+        node is enrolled on the mesh (its router is then the mesh's, from
+        /var/lib/mw-posix-node/tls/env) until the two are bridged.
+      '';
+    };
+
     fleetInterlock = mkOption {
       type = types.bool;
       default = false;
@@ -153,6 +164,11 @@ in
 
   config = mkIf cfg.enable (lib.mkMerge [
     {
+      assertions = [{
+        assertion = cfg.fleetInterlock -> cfg.processNode;
+        message = "services.emco-mesh.fleetInterlock reads the process model's state: it needs processNode";
+      }];
+
       systemd.services.zenohd = {
         description = "Zenoh router for the lathe's payload nodes (loopback only)";
         wantedBy = [ "multi-user.target" ];
@@ -199,11 +215,36 @@ in
         serviceConfig.EnvironmentFile = lib.mkForce [
           "${run}/unit.env"
           "-/var/lib/mw-robot/robot.env"
+          # The node's enrolment (sys/cert/install writes it: the mesh
+          # router and its TLS directory). Last, so it wins over the
+          # loopback router once the node is enrolled.
+          "-/var/lib/mw-posix-node/tls/env"
         ];
       };
 
-      # A node hosts one payload, so the process model gets a node of its
-      # own: middleware's unit, with its own state, port, id and downlinks.
+      # An installed enrolment takes effect by restarting the node (as
+      # middleware's x86 base does); the pause lets the install's reply out.
+      systemd.paths.mw-posix-node-enrolment = {
+        wantedBy = [ "multi-user.target" ];
+        pathConfig = {
+          PathChanged = "/var/lib/mw-posix-node/tls/env";
+          Unit = "mw-posix-node-restart.service";
+        };
+      };
+      systemd.services.mw-posix-node-restart = {
+        description = "Restart the physical model's node to use its new enrolment";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStartPre = "${pkgs.coreutils}/bin/sleep 3";
+          ExecStart = "${pkgs.systemd}/bin/systemctl restart mw-posix-node.service";
+        };
+      };
+
+    }
+
+    # A node hosts one payload, so the process model gets a node of its
+    # own: middleware's unit, with its own state, port, id and downlinks.
+    (mkIf cfg.processNode {
       systemd.services.mw-posix-node-process = needsIds // {
         description = "Linux payload host: the lathe's process model";
         wantedBy = [ "multi-user.target" ];
@@ -220,7 +261,9 @@ in
           EnvironmentFile = [ "${run}/process.env" "-/var/lib/mw-robot/robot.env" ];
         };
       };
+    })
 
+    {
       systemd.services.emco-mesh-announce = {
         description = "mDNS: the lathe's payload nodes";
         wantedBy = [ "multi-user.target" ];

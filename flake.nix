@@ -17,12 +17,12 @@
     # recipe core, and the POSIX node that hosts payloads. Pinned to a
     # commit by flake.lock.
     #
-    # Pinned to a commit of stack/posix-node (the posix-node rename and
-    # ABI 8 on stack/signed-updates). Against a local checkout:
+    # Pinned to a commit of main with posix-node's enrolment (sys/cert/csr,
+    # sys/cert/install: the node joins the mTLS mesh). Against a local checkout:
     #   nix build … --override-input middleware git+file://$PWD/../middleware
     # (`just dev-middleware` in kd240/justfile).
     middleware = {
-      url = "github:jvishnefske/middleware/514f9747c114f70058361db13365f5efd806775e";
+      url = "github:jvishnefske/middleware/98f9ef2d982ec05c0fc8e266281a975b76667189";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.rust-overlay.follows = "rust-overlay";
     };

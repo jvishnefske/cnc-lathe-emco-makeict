@@ -248,6 +248,9 @@ in
     posixNodePackage = kd240Mesh.posixNode;
     zenohdPackage = kd240Mesh.zenohd;
     driver = "kd240";
+    # The unit node alone for now: once enrolled it is on the mesh, and the
+    # process node would be left on the loopback router.
+    processNode = false;
   };
 
   # Doc 65 S2: the PL loader, in check mode until there is a bitstream (an

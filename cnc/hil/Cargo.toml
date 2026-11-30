@@ -11,6 +11,7 @@ publish = false
 
 [dev-dependencies]
 mw-posix-node.workspace = true
+cnc-sim.workspace = true
 mwctl.workspace = true
 middleware = { workspace = true, features = ["std"] }
 recipe-core.workspace = true

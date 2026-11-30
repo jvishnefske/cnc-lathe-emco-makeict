@@ -262,7 +262,7 @@ step2() {
         env=$(unit_env "$u")
         sock=/run/emco-mesh-claim-$w/sock
         if ! printf '%s' "$env" | grep -q "MW_POSIX_NODE_LOCAL_SERIAL=/run/emco-mesh-claim-$w/tty"; then
-            gap "$u: no claim link (services.emco-mesh.claimLink; on once the middleware pin opens a PTY: flake.nix ptyLocalSerial)"
+            gap "$u: no claim link (services.emco-mesh.claimLink; flake.nix ptyLocalSerial)"
             continue
         fi
         if on_board sudo test -S "$sock"; then
@@ -407,7 +407,7 @@ step3() {
     else
         bad "no mwctl on PATH"
         say "  cargo install --locked --git https://github.com/jvishnefske/middleware \\"
-        say "    --rev 514f9747c114f70058361db13365f5efd806775e --features zenoh mwctl"
+        say "    --branch main --features zenoh mwctl"
         r=1
     fi
     if [ ${#KEYARGS[@]} -eq 0 ]; then

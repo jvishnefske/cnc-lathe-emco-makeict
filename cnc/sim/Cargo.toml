@@ -1,0 +1,11 @@
+[package]
+name = "cnc-sim"
+description = "The simulated EMCO PC Turn 50 (two axes, spindle, turret, e-stop, segment queue) as an mw-posix-node driver: what the physical model drives when there is no machine. Moved here from middleware's posix-node, which takes a machine model from the binary that embeds it (MW_POSIX_NODE_DRIVER=<name>)."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+middleware = { workspace = true, features = ["std"] }
+mw-posix-node.workspace = true

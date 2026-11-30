@@ -294,16 +294,24 @@ and GPIO inputs, and the uplink certificate. `scripts/bringup.sh` runs
 them. Each step only checks unless you pass `--apply`. Things for the
 KD240 itself that the repository doesn't provide yet:
 
-* The nodes can't be claimed yet. The claim link (a drained PTY per node,
-  `scripts/claim.sh`) is built and tested, but it stays off until
-  middleware's posix-node and mwctl accept a PTY as a serial port
-  (`bc80998` and `d511c86`, not in the pin).
+* The nodes haven't been claimed on the board yet. The claim link (a
+  drained PTY per node, `scripts/claim.sh`) is on: middleware's main,
+  which the lathe tracks, opens a PTY as a serial port in posix-node and
+  mwctl.
+* `driver = "sim"` needs a node binary with the simulator registered
+  (`cnc/sim`): middleware's main has no `sim` driver of its own.
 * The uplink to the cloud mesh (`services.emco-mesh.uplink`, a second
   zenohd over mTLS, with `emco-mesh-enroll` for its certificate) is off
   until the mesh router is deployed and the board is enrolled (BRINGUP.md
   step 8).
-* mwctl can't reach them over the loopback zenohd, because posix-node
-  serves no `sys/*` keys over Zenoh (W4a).
+* Over the LAN (`services.emco-mesh.lan`, on by default) each node
+  listens on TCP 7448 (unit) or 7449 (process), answers Zenoh scouting
+  and announces `_mw-node._tcp`, so middleware's `just lan` lists them.
+  Over Zenoh they serve the read-only `sys/info`, `sys/log` and
+  `sys/manifest`, plus `sys/trust/propose`, which queues a claim key that
+  is pinned only once root on the board accepts it. Any LAN host can publish to the payloads' downlinks
+  (`app/unit/**`, `app/proc/**`), which aren't authenticated; turn
+  `lan.enable` off on a network you don't control.
 * The physical payload's binding names the simulator's points, so it
   binds only with `driver = "sim"`.
 * `mw-posix-node` has no access to `/dev/gpiochip*`, and no input pin map

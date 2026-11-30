@@ -27,7 +27,7 @@ use middleware::transport::RequestMeta;
 use middleware::{Key, SenderId};
 use mw_posix_node::controller::Controller;
 use mw_posix_node::device::{Clock, Out};
-use mw_posix_node::driver::sim::{AxisSim, SimConfig, SimDriver};
+use cnc_sim::{AxisSim, SimConfig, SimDriver};
 use mw_posix_node::driver::NoDriver;
 use mw_posix_node::flash::mem::{Disk, MemSectors};
 use mw_posix_node::flash::SectorFlash;

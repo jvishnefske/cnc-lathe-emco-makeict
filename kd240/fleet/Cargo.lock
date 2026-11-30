@@ -306,6 +306,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-pins"
+version = "26.11.21"
+source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+
+[[package]]
 name = "bs58"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1888,8 +1893,8 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "middleware"
-version = "0.5.0"
-source = "git+https://github.com/jvishnefske/middleware?rev=514f9747c114f70058361db13365f5efd806775e#514f9747c114f70058361db13365f5efd806775e"
+version = "26.11.21"
+source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
 dependencies = [
  "ed25519-dalek",
  "heapless",
@@ -1942,15 +1947,18 @@ dependencies = [
 
 [[package]]
 name = "mwctl"
-version = "0.1.0"
-source = "git+https://github.com/jvishnefske/middleware?rev=514f9747c114f70058361db13365f5efd806775e#514f9747c114f70058361db13365f5efd806775e"
+version = "26.11.21"
+source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
 dependencies = [
+ "board-pins",
  "cryptoki",
  "ed25519-dalek",
  "middleware",
  "p256",
  "serialport",
  "sha2",
+ "wasm-hdl-ref",
+ "wire-core",
 ]
 
 [[package]]
@@ -4026,6 +4034,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wasm-hdl-ref"
+version = "26.11.21"
+source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+dependencies = [
+ "middleware",
+]
+
+[[package]]
 name = "web-time"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4232,6 +4248,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "wire-core"
+version = "26.11.25"
+source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+dependencies = [
+ "board-pins",
+ "libm",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

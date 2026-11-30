@@ -49,7 +49,7 @@ spindle explicitly), and a reference before any move.
 | `model/` (`cnc-model`) | `PhysicalConfig` (the physical half of the sender's `MachineProfile`, which embeds it, plus the reference and the I/O map), the integer `Limits`, the control-module traits, the wire (keys, `CmState`, segment batches). `fixtures/pc_turn_50.json` is the PC Turn 50, written by its test and checked by the browser sender's |
 | `physical/` (`cnc-physical`) | the physical payload (about 26 KB): `lathe.rs` the pure model, `payload.rs` the ABI glue, `build.rs` bakes the machine's config in (`CNC_PHYSICAL_CONFIG=<json>`, default the PC Turn 50) |
 | `process/` (`cnc-process`) | the process payload (about 190 KB; a `std` crate on wasm32, as the sender's core and the screen's rules are): `compile.rs` G-code to operations, `process.rs` the pure executor, `payload.rs` the ABI glue |
-| `hil/` (`cnc-hil`) | host-in-the-loop tests: `build.rs` builds the payloads for wasm32 (the physical one twice, for the PC Turn 50 and `model/fixtures/alt_lathe.json`); the tests install, bind and start them in mw-posix-node's own controller with its simulator, and carry publications between nodes as Zenoh would |
+| `hil/` (`cnc-hil`) | host-in-the-loop tests: `build.rs` builds the payloads for wasm32 (the physical one twice, for the PC Turn 50 and `model/fixtures/alt_lathe.json`); the tests install, bind and start them in mw-posix-node's own controller with the simulator (`cnc/sim`), and carry publications between nodes as Zenoh would |
 
 Everything is a publication under `app/` (`model/src/wire.rs`): a gateway
 carries only `app/**` between a node and the cluster, and payloads cannot

@@ -30,7 +30,7 @@ pub struct BeltStep {
 
 /// Which control-module point each of the physical model's channels binds
 /// to on a node (the binding's `driver:<point>` targets). The defaults are
-/// the names of `mw-posix-node`'s simulator.
+/// the names of the simulator's points (`cnc-sim`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct IoMap {

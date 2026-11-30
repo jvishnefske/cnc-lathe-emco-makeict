@@ -45,6 +45,9 @@ step failed. A gap alone doesn't fail the run.
     `emco-mesh-announce` and `emco-kd240` are active.
   * `/run/emco-mesh/ids` names both node ids.
   * zenohd listens on `127.0.0.1:7447` only.
+  * The nodes listen on the LAN (`services.emco-mesh.lan`): `mw-posix-node`
+    on TCP 7448 and `mw-posix-node-process` on 7449. `just lan` in the
+    middleware checkout lists both nodes.
   * With `avahi-browse` on the laptop, `_emco-lathe._tcp` is announced.
 * An image written fresh from this configuration has not been booted yet.
   The card in the board was converted in place (README).
@@ -116,24 +119,14 @@ laptop. On the board, socat comes with the claim link.
   * Each node's trust state, from `claim.sh --info`.
 * **What `--apply` does:** with `--key` or `--pkcs11`, it runs `claim.sh`
   for each node that reports unclaimed.
-* **Gaps:** two middleware fixes, neither in the lathe's pin (514f974):
-  * **The node can't open a PTY.** posix-node's `open_serial` deasserts RTS
-    and DTR, which a PTY refuses with ENOTTY, and that error is fatal. A
-    node on the claim link would exit and restart for ever. Middleware
-    `bc80998` (branch `net/w4b0-zenohd-static-pty`, not pushed yet) ignores
-    ENOTTY there. So the board keeps the claim link **off**:
-    `claimLink.enable = kd240Mesh.ptyLocalSerial`, and `flake.nix` sets
-    that to `false`. Once the pin includes `bc80998`, set it to `true` and
-    deploy.
-  * **mwctl can't open a PTY either.** `tools/mwctl/src/port.rs` has the
-    same RTS/DTR calls and fails with `serial port: Not a typewriter` on
-    socat's PTY (checked with the W4a build and an earlier
-    `stack/posix-node` one). Middleware `d511c86` (H7, on
-    `stack/posix-node`, not in the pin) fixes it: `SerialTransport::open`
-    and `reset` tolerate ENOTTY. Use an mwctl built from it. `claim.sh`
-    names this error when an older mwctl hits it.
-* Until then the step reports **blocked (gap)**, and both nodes run
-  **unclaimed**. An unclaimed node accepts any commit locally (trust on
+* **The PTY fixes are in.** The lathe tracks middleware's main, whose
+  posix-node (`open_serial`) and mwctl (`port.rs`) both tolerate ENOTTY on
+  a PTY's modem lines (the fixes of `bc80998` and `d511c86`). So
+  `flake.nix` sets `kd240Mesh.ptyLocalSerial = true` and the claim link is
+  **on**. Not yet booted on the board. `claim.sh` needs an mwctl built
+  from main on the laptop; it names the ENOTTY error when an older mwctl
+  hits it.
+* Until a node is claimed, it runs **unclaimed**. An unclaimed node accepts any commit locally (trust on
   first use). Over Zenoh it refuses `begin`, `commit`, `start` and `bind`
   (W4a), so remote installs wait for the claim.
 * `kd240-claim-link` tests the daemon and `claim.sh` without a board, with
@@ -177,7 +170,10 @@ cargo build --release --target wasm32-unknown-unknown -p cnc-process   # separat
 ```
 
 zenohd on the board is loopback-only. So mwctl reaches it through an SSH
-tunnel, and each node is addressed by its id from `/run/emco-mesh/ids`:
+tunnel, and each node is addressed by its id from `/run/emco-mesh/ids`.
+With `services.emco-mesh.lan` on (the default), each node can also be reached
+directly: `mwctl --zenoh tcp/kd240.local:7448 --node $UNIT info` (the
+process node is on 7449).
 
 ```sh
 ssh -N -L 127.0.0.1:17447:127.0.0.1:7447 admin@kd240.local &
@@ -206,15 +202,12 @@ which uses the simulator's point names (`cnc/model/src/config.rs`,
   * Needs `--key` or `--pkcs11`, because over Zenoh mwctl refuses unsigned
     upload, bind and start.
 * **Gaps:**
-  * **posix-node serves no `sys/*` keys over Zenoh** at the pinned
-    middleware (514f974). Its sys requests go through `gw/sys` (gRPC with a
-    SPIFFE principal, `MW_GATEWAY_UPDATERS`, `mw-update`) or its local
-    port, and the KD240 sets up neither. So `info` gets no answer, and the
-    script stops there and reports the gap. This needs **W4a**.
-  * **mwctl is not a flake output.** Build it from the pin with
+  * **posix-node's `sys/*` keys over Zenoh** are on middleware's main
+    (`sys/info`, `sys/log`, `sys/manifest`, per node). Not yet checked on
+    the board.
+  * **mwctl is not a flake output.** Build it from main with
     `cargo install --locked --git https://github.com/jvishnefske/middleware
-    --rev 514f9747c114f70058361db13365f5efd806775e --features zenoh
-    mwctl`.
+    --branch main --features zenoh mwctl`.
   * **The signed control target.** mwctl over Zenoh signs start/stop for
     the RT1050's address rule (`02` plus the node id's last five bytes)
     unless `--target` is given. `gw/sys` uses the node id's first six
@@ -223,7 +216,9 @@ which uses the simulator's point names (`cnc/model/src/config.rs`,
   * **The physical payload only binds against `sim`.** The binding names
     the simulator's points. The KD240 driver has only `pl_present` plus the
     configured inputs, so with `driver = "kd240"` the bind cannot resolve.
-    Use step 5's `sim` driver until a KD240 IoMap exists.
+    Use step 5's `sim` driver until a KD240 IoMap exists (on the board that
+    needs a lathe node binary with `cnc-sim`: "After the middleware pin
+    bump").
   * mwctl's help is ambiguous about `bind` over Zenoh. Its option text says
     a key is "required over Zenoh", but bind is not in the module's list of
     Zenoh commands. Check this when W4a lands.
@@ -261,7 +256,7 @@ Then run `just deploy` (`nixos-rebuild switch --flake ..#kd240
 ## 5. Bench test: the UI drives the simulated lathe
 
 The M6 bench test sets `services.emco-mesh.driver = "sim"` (a simulated
-PC Turn 50 in `mw-posix-node`; middleware `posix-node/src/driver/sim.rs`)
+PC Turn 50 in `mw-posix-node`; `cnc/sim`, which middleware's main no longer carries)
 with `ui = true`, deploys, and installs the payloads (step 3). The UI at
 `http://kd240.local:8080/` then drives the process model, which drives
 the physical model, which drives the simulator. The commands it handles
@@ -442,28 +437,29 @@ old one as `key.old`.
 
 ## After the middleware pin bump
 
-The lathe pins middleware at 514f974. These changes on middleware's side
-are needed here, and each needs a step in this repository once the pin
-includes it:
+The lathe tracks middleware's main (flake.nix; the Cargo workspaces use
+`branch = "main"`). It used to pin 514f974 on `stack/posix-node`. What
+moving to main meant here:
 
-* **posix-node opens a PTY** (`bc80998`, W4b-0). Set
-  `kd240Mesh.ptyLocalSerial = true` in `flake.nix` and deploy. That turns
-  the claim link on (step 2).
-* **mwctl opens a PTY** (`d511c86`, H7: `--port` takes a PTY slave;
-  `SerialTransport::open` and `reset` tolerate ENOTTY). `claim.sh` needs an
-  mwctl built from it on the laptop (step 2); mwctl is not a flake output,
-  so build it from that rev or later.
+* **posix-node and mwctl open a PTY** (the fixes of `bc80998` and
+  `d511c86`): in main. `kd240Mesh.ptyLocalSerial = true` in `flake.nix`
+  turns the claim link on (step 2). `claim.sh` needs an mwctl built from
+  main on the laptop; mwctl is not a flake output.
+* **The simulated lathe moved here.** Main's posix-node has no `sim`
+  driver: a binary embedding the node supplies its machine model by name
+  (`mw_posix_node::app::main_with_drivers`). The simulator is now
+  `cnc/sim` (`cnc-sim`), used by the host tests. The board runs
+  middleware's binary, so `driver = "sim"` fails at start ("this binary
+  has no such driver") until the lathe builds its own node binary with
+  `cnc-sim` registered as `sim`.
 * **Static zenohd 1.10.1** (`f70ea67`, W4b-0). Nothing to do here:
   `kd240Mesh.zenohd` picks up `zenohd-aarch64` by itself, and the eval
   check then reports `1.10.1 from middleware`.
-* **posix-node's sys keys over Zenoh** (W4a), for step 3.
-* **posix-node announces itself over mDNS** (W1b, `MW_POSIX_NODE_MDNS=on`).
-  Don't enable it before the pin has it. Then:
-  * Set `MW_POSIX_NODE_MDNS = "on"` in `services.mw-posix-node.environment`
-    in `nix/mesh.nix`. The process node copies the unit node's environment,
-    so both announce.
-  * UDP 5353 is already open: `services.avahi.openFirewall` is true on the
-    board (`allowedUDPPorts = [ 5353 ]`).
+* **posix-node's sys keys over Zenoh** (W4a), for step 3: in main.
+* **posix-node announces itself over mDNS**: on main every node that
+  listens does (`_mw-node._tcp`, with an A record for `kd240.local`), so
+  with `services.emco-mesh.lan` both nodes announce. UDP 5353 is open
+  (the module's `openFirewall`, and avahi's).
   * **Board check (D33):**
     * `avahi-browse` lists both `posix-<id>` instances (unit and process).
     * `kd240.local` stays avahi's.
@@ -475,10 +471,11 @@ includes it:
 | Step | What the bring-up needs | Where it would come from |
 |---|---|---|
 | 1 | a freshly written image booted once (the board's card was converted in place) | a bench run |
-| 2 | a posix-node that opens a PTY as its local port (the claim link stays off until then) | middleware `bc80998` (W4b-0), then `ptyLocalSerial = true` in `flake.nix` |
-| 2 | an mwctl that opens a PTY (`--port` on claim.sh's socat PTY) | middleware `d511c86` (H7), an mwctl built from it |
+| 2 | the claim link checked on the board (main's PTY fixes, `ptyLocalSerial = true`) | a bench run |
+| 2 | an mwctl that opens a PTY (`--port` on claim.sh's socat PTY) | an mwctl built from middleware main |
 | 2 | the fleet agent on the default configuration, or the A/B card booted | `nix/ab.nix` on a board |
-| 3 | posix-node's `sys/*` keys over Zenoh | W4a (middleware) |
+| 3 | posix-node's `sys/*` keys over Zenoh, checked on the board | a bench run (in middleware main) |
+| 5 | `driver = "sim"` on the board (main's binary has no `sim`) | a lathe node binary registering `cnc-sim` |
 | 3 | an `mwctl` package (`--features zenoh`) from the flake | middleware flake / lathe flake |
 | 3 | the signed control target rule for posix-node over Zenoh | W4a |
 | 3, 7 | a KD240 IoMap and pin map (the physical payload binds only to `sim`) | doc 65 §1–2, `cnc/model` |
@@ -487,5 +484,5 @@ includes it:
 | 7 | a tool to watch `app/unit/<node>/cm` | — |
 | 8 | the mesh router deployed, DNS for `mesh.updates.<site>`, the board's CN in its ACL | W3c (homelab-flux) |
 | 8 | middleware's static zenohd 1.10.1 on the board (nixpkgs' 1.10.0 until then) | middleware `f70ea67` (W4b-0) |
-| — | posix-node's own mDNS announcement (`MW_POSIX_NODE_MDNS`) | middleware W1b, then "After the middleware pin bump" |
+| — | posix-node's own mDNS announcement checked against avahi (D33) | a bench run |
 | 8 | `edge-ca issue --ou kd240 --csr` | W3b |

@@ -18,7 +18,7 @@ emco-bridge-core = { path = "../firmware/bridge-core" }
 cnc-model = { path = "../cnc/model" }
 # middleware's Zenoh backend, the one the node's gateway publishes with:
 # the mesh transport's bus (src/mesh/zenoh.rs). Same commit as cnc/.
-middleware = { git = "https://github.com/jvishnefske/middleware", rev = "514f9747c114f70058361db13365f5efd806775e", default-features = false, features = ["zenoh"] }
+middleware = { git = "https://github.com/jvishnefske/middleware", branch = "main", default-features = false, features = ["zenoh"] }
 zenoh = "1.10"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }

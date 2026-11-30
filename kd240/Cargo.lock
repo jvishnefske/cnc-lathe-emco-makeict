@@ -327,7 +327,7 @@ dependencies = [
 name = "cnc-model"
 version = "0.1.0"
 dependencies = [
- "middleware",
+ "middleware 0.5.0",
  "recipe-core",
  "serde",
 ]
@@ -639,7 +639,7 @@ dependencies = [
  "emco-bridge-core",
  "emco-sender-core",
  "http-body-util",
- "middleware",
+ "middleware 26.11.21",
  "rustix",
  "serde",
  "serde_json",
@@ -1558,6 +1558,15 @@ version = "0.5.0"
 source = "git+https://github.com/jvishnefske/middleware?rev=514f9747c114f70058361db13365f5efd806775e#514f9747c114f70058361db13365f5efd806775e"
 dependencies = [
  "heapless",
+]
+
+[[package]]
+name = "middleware"
+version = "26.11.21"
+source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+dependencies = [
+ "heapless",
+ "sha2",
  "tokio",
  "zenoh",
 ]
@@ -1601,7 +1610,7 @@ version = "0.1.0"
 source = "git+https://github.com/jvishnefske/middleware?rev=514f9747c114f70058361db13365f5efd806775e#514f9747c114f70058361db13365f5efd806775e"
 dependencies = [
  "embedded-hal",
- "middleware",
+ "middleware 0.5.0",
 ]
 
 [[package]]

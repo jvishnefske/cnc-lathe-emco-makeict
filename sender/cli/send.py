@@ -47,13 +47,29 @@ except ImportError:
     serial = None
     HAVE_PYSERIAL = False
 
+# Serial devices and ptys live under /dev; files this tool reads or writes
+# (the G-code program, the transcript) must sit under the working directory.
+DEVICE_DIR = "/dev"
+
+
+def confine(user_path, base):
+    """Resolve user_path against the directory base and refuse anything that
+    escapes it (through '..', an absolute path or a symlink). Returns the
+    resolved path; raises ValueError otherwise."""
+    root = os.path.realpath(base)
+    prefix = root if root.endswith(os.sep) else root + os.sep
+    resolved = os.path.realpath(os.path.join(root, user_path))
+    if not resolved.startswith(prefix):
+        raise ValueError("%s resolves outside %s" % (user_path, root))
+    return resolved
+
 
 # ------------------------------------------------------------- transports
 
 class PyserialTransport:
     def __init__(self, args):
         self.ser = serial.Serial(
-            port=args.port,
+            port=confine(args.port, DEVICE_DIR),
             baudrate=args.baud,
             bytesize={7: serial.SEVENBITS, 8: serial.EIGHTBITS}[args.databits],
             parity={"none": serial.PARITY_NONE, "even": serial.PARITY_EVEN,
@@ -83,7 +99,7 @@ class TermiosTransport:
 
     def __init__(self, args):
         import termios
-        self.fd = os.open(args.port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        self.fd = os.open(confine(args.port, DEVICE_DIR), os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         attrs = termios.tcgetattr(self.fd)
         attrs[0] = attrs[1] = attrs[3] = 0          # raw
         speed = getattr(termios, "B%d" % args.baud, termios.B9600)
@@ -123,7 +139,7 @@ def open_transport(args):
 
 class Transcript:
     def __init__(self, path):
-        self.f = open(path, "a")
+        self.f = open(confine(path, os.getcwd()), "a")
         self.f.write("# send.py transcript started %s\n"
                      % time.strftime("%Y-%m-%d %H:%M:%S"))
 
@@ -147,7 +163,7 @@ def load_program(path):
     comment-only lines are skipped (they earn no ack from the machine
     model, and skipping keeps progress honest)."""
     lines = []
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
+    with open(confine(path, os.getcwd()), "r", encoding="utf-8", errors="replace") as f:
         for n, raw in enumerate(f, start=1):
             text = raw.rstrip("\r\n")
             stripped = text.strip()
@@ -320,7 +336,8 @@ def main():
                "stop is the mains switch on the control box. Stay at the "
                "machine for the entire run.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    ap.add_argument("file", help="G-code file to send")
+    ap.add_argument("file",
+                    help="G-code file to send (under the working directory)")
     ap.add_argument("--port", "-p",
                     help="serial device or virtual-emco pty "
                          "(e.g. /dev/ttyUSB0, /dev/pts/7); required unless "
@@ -357,6 +374,14 @@ def main():
 
     if not args.dry_run and not args.port:
         ap.error("--port is required unless --dry-run")
+    try:
+        args.file = confine(args.file, os.getcwd())
+        args.transcript = confine(args.transcript, os.getcwd())
+        if args.port:
+            args.port = confine(args.port, DEVICE_DIR)
+    except ValueError as e:
+        ap.error("%s (programs and transcripts must be under the working "
+                 "directory, ports under %s)" % (e, DEVICE_DIR))
     if not os.path.exists(args.file):
         ap.error("no such file: %s" % args.file)
 

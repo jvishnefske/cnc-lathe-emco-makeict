@@ -44,6 +44,7 @@ nothing.
 """
 
 import argparse
+import os
 import sys
 import time
 
@@ -114,9 +115,22 @@ def fmt_bytes(data):
     return "%s  |%s|" % (hx, asc)
 
 
+
+def confine(user_path, base):
+    """Resolve user_path against the directory base and refuse anything that
+    escapes it (through '..', an absolute path or a symlink). Returns the
+    resolved path; raises ValueError otherwise."""
+    root = os.path.realpath(base)
+    prefix = root if root.endswith(os.sep) else root + os.sep
+    resolved = os.path.realpath(os.path.join(root, user_path))
+    if not resolved.startswith(prefix):
+        raise ValueError("%s resolves outside %s" % (user_path, root))
+    return resolved
+
+
 class Log:
     def __init__(self, path):
-        self.f = open(path, "a")
+        self.f = open(confine(path, os.getcwd()), "a")
         self.write("# emco-probe transcript, started %s"
                    % time.strftime("%Y-%m-%d %H:%M:%S"))
 
@@ -330,8 +344,14 @@ def main():
                     help="list the probe catalogue and exit")
     ap.add_argument("--transcript", metavar="FILE",
                     default=time.strftime("probe-%Y%m%d-%H%M%S.log"),
-                    help="timestamped transcript of both directions")
+                    help="timestamped transcript of both directions "
+                         "(under the working directory)")
     args = ap.parse_args()
+    try:
+        args.transcript = confine(args.transcript, os.getcwd())
+    except ValueError as e:
+        ap.error("--transcript: %s (it must be under the working directory)"
+                 % e)
 
     if args.list:
         list_probes()

@@ -586,6 +586,19 @@ def hexdump(data):
     return "%-48s |%s|" % (hx, asc)
 
 
+
+def confine(user_path, base):
+    """Resolve user_path against the directory base and refuse anything that
+    escapes it (through '..', an absolute path or a symlink). Returns the
+    resolved path; raises ValueError otherwise."""
+    root = os.path.realpath(base)
+    prefix = root if root.endswith(os.sep) else root + os.sep
+    resolved = os.path.realpath(os.path.join(root, user_path))
+    if not resolved.startswith(prefix):
+        raise ValueError("%s resolves outside %s" % (user_path, root))
+    return resolved
+
+
 def run_pty(args):
     master, slave = os.openpty()
     import termios
@@ -606,7 +619,8 @@ def run_pty(args):
     print("  Ctrl-C to shut down.\n")
     sys.stdout.flush()
 
-    transcript = open(args.transcript, "a") if args.transcript else None
+    transcript = (open(confine(args.transcript, os.getcwd()), "a")
+                  if args.transcript else None)
 
     def log(direction, data):
         stamp = time.strftime("%H:%M:%S") + ".%03d" % (time.time() % 1 * 1000)
@@ -697,7 +711,7 @@ def main():
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--transcript", metavar="FILE",
                     help="append a timestamped hex/ASCII log of both "
-                         "directions to FILE")
+                         "directions to FILE (under the working directory)")
     ap.add_argument("--quiet", action="store_true",
                     help="do not print traffic to stdout (stall and "
                          "power-cycle notes still print)")
@@ -715,6 +729,12 @@ def main():
                          "UNVERIFIED guess)"
                          % DEFAULT_PROFILE["turret_index_seconds"])
     args = ap.parse_args()
+    if args.transcript:
+        try:
+            args.transcript = confine(args.transcript, os.getcwd())
+        except ValueError as e:
+            ap.error("--transcript: %s (it must be under the working "
+                     "directory)" % e)
 
     if args.rapid:
         DEFAULT_PROFILE["rapid_mm_min"] = args.rapid

@@ -82,6 +82,8 @@ import signal
 import sys
 import time
 
+from safepaths import confine, transcript_arg
+
 XON = b"\x11"
 XOFF = b"\x13"
 CTRL_X = 0x18
@@ -587,17 +589,6 @@ def hexdump(data):
 
 
 
-def confine(user_path, base):
-    """Resolve user_path against the directory base and refuse anything that
-    escapes it (through '..', an absolute path or a symlink). Returns the
-    resolved path; raises ValueError otherwise."""
-    root = os.path.realpath(base)
-    prefix = root if root.endswith(os.sep) else root + os.sep
-    resolved = os.path.realpath(os.path.join(root, user_path))
-    if not resolved.startswith(prefix):
-        raise ValueError("%s resolves outside %s" % (user_path, root))
-    return resolved
-
 
 def run_pty(args):
     master, slave = os.openpty()
@@ -730,11 +721,7 @@ def main():
                          % DEFAULT_PROFILE["turret_index_seconds"])
     args = ap.parse_args()
     if args.transcript:
-        try:
-            args.transcript = confine(args.transcript, os.getcwd())
-        except ValueError as e:
-            ap.error("--transcript: %s (it must be under the working "
-                     "directory)" % e)
+        args.transcript = transcript_arg(ap, args.transcript)
 
     if args.rapid:
         DEFAULT_PROFILE["rapid_mm_min"] = args.rapid

@@ -35,6 +35,7 @@ import os
 import select
 import sys
 import time
+from pathlib import Path
 
 XON = 0x11
 XOFF = 0x13
@@ -53,15 +54,13 @@ DEVICE_DIR = "/dev"
 
 
 def confine(user_path, base):
-    """Resolve user_path against the directory base and refuse anything that
-    escapes it (through '..', an absolute path or a symlink). Returns the
-    resolved path; raises ValueError otherwise."""
-    root = os.path.realpath(base)
-    prefix = root if root.endswith(os.sep) else root + os.sep
-    resolved = os.path.realpath(os.path.join(root, user_path))
-    if not resolved.startswith(prefix):
+    """The path user_path names relative to base, provided it stays inside
+    base once '..' and symlinks are resolved; ValueError otherwise."""
+    root = Path(base).resolve()
+    target = (root / user_path).resolve()
+    if not target.is_relative_to(root) or target == root:
         raise ValueError("%s resolves outside %s" % (user_path, root))
-    return resolved
+    return str(target)
 
 
 # ------------------------------------------------------------- transports

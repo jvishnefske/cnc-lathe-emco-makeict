@@ -57,6 +57,8 @@ import os
 import sys
 import time
 
+from safepaths import confine, transcript_arg
+
 try:
     import serial
 except ImportError:
@@ -123,17 +125,6 @@ def printable_score(data):
     return sum(1 for b in data if b in PRINTABLE) / len(data)
 
 
-
-def confine(user_path, base):
-    """Resolve user_path against the directory base and refuse anything that
-    escapes it (through '..', an absolute path or a symlink). Returns the
-    resolved path; raises ValueError otherwise."""
-    root = os.path.realpath(base)
-    prefix = root if root.endswith(os.sep) else root + os.sep
-    resolved = os.path.realpath(os.path.join(root, user_path))
-    if not resolved.startswith(prefix):
-        raise ValueError("%s resolves outside %s" % (user_path, root))
-    return resolved
 
 
 class Log:
@@ -294,11 +285,7 @@ def main():
     ap.add_argument("--quiet-sweep", action="store_true",
                     help="during a sweep, log RX data to the transcript only")
     args = ap.parse_args()
-    try:
-        args.transcript = confine(args.transcript, os.getcwd())
-    except ValueError as e:
-        ap.error("--transcript: %s (it must be under the working directory)"
-                 % e)
+    args.transcript = transcript_arg(ap, args.transcript)
 
     log = Log(args.transcript)
     print("transcript: %s" % args.transcript)

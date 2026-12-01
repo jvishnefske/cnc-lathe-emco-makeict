@@ -38,7 +38,7 @@ COPY linuxcnc-archive-keyring.gpg /usr/share/keyrings/linuxcnc-archive-keyring.g
 # Debian's own linuxcnc 2.9.0~pre1, which has mismatched HAL modules and fails
 # at runtime with "undefined symbol: hal_ready".
 RUN echo "deb [signed-by=/usr/share/keyrings/linuxcnc-archive-keyring.gpg] \
-http://linuxcnc.org bookworm base 2.9-uspace" > /etc/apt/sources.list.d/linuxcnc.list \
+https://linuxcnc.org bookworm base 2.9-uspace" > /etc/apt/sources.list.d/linuxcnc.list \
  && printf 'Package: *\nPin: origin linuxcnc.org\nPin-Priority: 1001\n' \
         > /etc/apt/preferences.d/linuxcnc \
  && printf 'APT::Key::Assert-Pubkey-Algo "";\n' \

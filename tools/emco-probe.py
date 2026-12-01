@@ -48,6 +48,8 @@ import os
 import sys
 import time
 
+from safepaths import confine, transcript_arg
+
 # Tiers: 0 = enquiry (single control bytes / bare terminators)
 #        1 = status / identify text (still should not move anything)
 #        2 = MOTION-ADJACENT (requires --allow-motion + typed confirmation)
@@ -115,17 +117,6 @@ def fmt_bytes(data):
     return "%s  |%s|" % (hx, asc)
 
 
-
-def confine(user_path, base):
-    """Resolve user_path against the directory base and refuse anything that
-    escapes it (through '..', an absolute path or a symlink). Returns the
-    resolved path; raises ValueError otherwise."""
-    root = os.path.realpath(base)
-    prefix = root if root.endswith(os.sep) else root + os.sep
-    resolved = os.path.realpath(os.path.join(root, user_path))
-    if not resolved.startswith(prefix):
-        raise ValueError("%s resolves outside %s" % (user_path, root))
-    return resolved
 
 
 class Log:
@@ -347,11 +338,7 @@ def main():
                     help="timestamped transcript of both directions "
                          "(under the working directory)")
     args = ap.parse_args()
-    try:
-        args.transcript = confine(args.transcript, os.getcwd())
-    except ValueError as e:
-        ap.error("--transcript: %s (it must be under the working directory)"
-                 % e)
+    args.transcript = transcript_arg(ap, args.transcript)
 
     if args.list:
         list_probes()

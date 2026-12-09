@@ -18,13 +18,26 @@ breaks.
 """
 
 import argparse
+import os
 import struct
 import sys
+
+# The ELFs this checks are build outputs inside this checkout
+# (firmware/*/target/...); a path that resolves outside it is refused.
+REPO = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
+
+
+def in_repo(path):
+    """`path`, resolved, if it lies inside the checkout; else exit."""
+    full = os.path.realpath(path)
+    if not full.startswith(REPO + os.sep):
+        raise SystemExit(f"{path}: not inside {REPO}")
+    return full
 
 
 def loadable_bytes(path):
     """The sum of the PT_LOAD segments' file sizes: what a flasher writes."""
-    with open(path, "rb") as handle:
+    with open(in_repo(path), "rb") as handle:
         data = handle.read()
     if data[:4] != b"\x7fELF":
         raise SystemExit(f"{path} is not an ELF file")

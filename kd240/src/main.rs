@@ -156,7 +156,9 @@ async fn run(args: Args) -> Result<(), String> {
     };
     let profile = match &args.profile {
         Some(p) => {
-            let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+            let text = tokio::fs::read_to_string(p)
+                .await
+                .map_err(|e| format!("{}: {e}", p.display()))?;
             MachineProfile::from_json(&text).map_err(|e| format!("{}: {e}", p.display()))?
         }
         None => MachineProfile::pc_turn_50_default(),

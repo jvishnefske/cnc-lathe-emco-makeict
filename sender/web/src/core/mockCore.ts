@@ -277,7 +277,7 @@ export class MockSession implements SessionApi {
       spindleRpm: this.live.spindleOn ? this.live.spindleRpm : 0,
       spindleOn: this.live.spindleOn,
       feedMmMin: this.live.feedMmMin,
-      modal: [...this.live.modal].sort(),
+      modal: [...this.live.modal].sort((a, b) => a.localeCompare(b)),
       alarms: [...this.alarms],
       singleBlock: this.singleBlock,
       dryRun: this.dryRun,

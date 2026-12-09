@@ -307,7 +307,7 @@ async fn get_capture(State(app): State<Shared>, Path(name): Path<String>) -> Res
     if !capture::valid_capture_name(&name) {
         return err(StatusCode::BAD_REQUEST, "not a capture name");
     }
-    match std::fs::read(app.capture.dir().join(&name)) {
+    match tokio::fs::read(app.capture.dir().join(&name)).await {
         Ok(b) => {
             let mut h = HeaderMap::new();
             h.insert(

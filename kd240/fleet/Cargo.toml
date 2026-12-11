@@ -29,7 +29,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal", "time", "fs", "io-util"] }
 tempfile = "3"
 # Middleware's trust types and verifier (`loader::trust`), and mwctl's
-# signers: github.com/jvishnefske/middleware, tracking main.
+# signers: github.com/jvishnefske/middleware, the commit flake.nix pins.
 middleware = { git = "https://github.com/jvishnefske/middleware", rev = "5151cbc7b2f82bb98667b7582066f86cfc04b98f", default-features = false, features = ["trust"] }
 mwctl = { git = "https://github.com/jvishnefske/middleware", rev = "5151cbc7b2f82bb98667b7582066f86cfc04b98f" }
 

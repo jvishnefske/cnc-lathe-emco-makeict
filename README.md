@@ -72,7 +72,10 @@ sender/        browser G-code sender — Rust/WASM core + TypeScript UI + a Pyth
 firmware/      the USB↔RS-485 capture bridge: an STM32F4 built to answer docs/30
 linuxcnc/      simulator config, and a config for the future retrofit option
 sim/           containerised LinuxCNC — `docker compose -f sim/compose.yml up`
-tools/         serial discovery and testing tools
+tools/         serial discovery and testing tools, and the middleware deploy scripts
+cnc/           the lathe as S88 models on middleware: the payloads, the simulator, the lathe's node
+kd240/         the Kria KD240 controller: its service, fleet tools and NixOS image
+justfile       build, check, and deploy the payloads to a node with mwctl (below)
 gcode/         example programs, including the tutorial part used by the operator guide
 reference/     the original 301 reference photographs (not in git — see docs/90-photo-index.md)
 ```
@@ -95,6 +98,80 @@ cd sender/web && npm ci && npm run dev
 The sender needs **Chrome or Edge** — it uses the Web Serial API, which Firefox and Safari do not
 implement. Reaching the real machine would additionally need a **USB-RS485** adapter; a USB-RS232
 cable is the wrong electrical standard for this port.
+
+## Deploying to a node
+
+The lathe's control logic is two WASM payloads on
+[middleware](https://github.com/jvishnefske/middleware) nodes ([`cnc/README.md`](cnc/README.md)):
+the **physical** model on the unit's node and the **process** model on a node of its own. The
+root `justfile` builds them and puts them on a node with middleware's `mwctl`, over a serial port
+or over the LAN. Run it inside `nix develop`, which has `just` and an `mwctl` built from the
+middleware commit this repository pins:
+
+```sh
+nix develop
+just build                                  # cnc_physical.wasm, cnc_process.wasm, emco-lathe-node
+just check                                  # fmt, clippy -D warnings, tests; `just check deploy` is the deploy self-test
+
+just deploy usb                             # list the serial ports (sends nothing)
+just deploy usb /dev/ttyUSB1                # ask that node who it is: info, trust, manifest
+just deploy usb /dev/ttyUSB1 physical       # install the payload and its binding; NOTHING STARTS
+just deploy usb /dev/ttyUSB1 physical start # ... and start it (asks for the node id back)
+
+just deploy lan                             # list the nodes on the LAN (mwctl scout)
+just deploy lan 00000000e3c0a001            # ask that node who it is
+just deploy lan 00000000e3c0a002 process    # install, signed; nothing starts
+just deploy lan 00000000e3c0a002 process start
+```
+
+| | `usb` | `lan` |
+|---|---|---|
+| reaches the node by | `mwctl --port <port>`: a USB-UART cable to the node's local serial port, or the PTY `kd240/scripts/claim.sh` opens onto a KD240 node's claim link | `mwctl --zenoh <endpoint> --node <id>`: the node's own listener (`tcp/kd240.local:7448` the unit, `:7449` the process node) or a router; `EMCO_ZENOH` names it, else the address `mwctl scout` lists for the node |
+| signing | an unclaimed node takes an unsigned install (trust on first use); a claimed one needs the signer | every install, binding and start is signed; mwctl refuses to send one unsigned |
+| a claim | here: `mwctl --port <port> trust claim` pins your signer's key | never: a claim does not pass the mesh |
+
+**Starting is a separate, confirmed act.** Without `start` the recipe stores the image and the
+binding and the payload stays stopped. With `start` it first shows what the node says it is, then
+asks for the node's 16-digit id to be typed back (`EMCO_DEPLOY_CONFIRM=<node id>` where there is no
+terminal), and sends nothing if the answer is anything else. A started physical model on a driver
+with outputs, or a process model assigned such a unit, can command motion, the spindle and the
+turret; the rules under [Safety](#safety) apply to it as to any other way of running the machine.
+Today no driver here has outputs to a real machine: `sim` is software and `kd240` reads inputs only.
+
+**The signer and its key.** mwctl signs with the key `MW_SIGNER` names (`pkcs11:<LABEL>`, a key in
+a smart card, TPM or HSM; or the path of a 32-byte key file made by `mwctl key new <file>`), else
+`signer` in `~/.config/mwctl/config.toml`; `mwctl signer` prints the one in effect. The key is the
+owner's and lives outside this repository: nothing here reads, generates or stores one, and none
+is ever committed. A node trusts the key it was claimed with and refuses everything else.
+
+**The tool is named once.** The justfile's `mwctl` variable is the program every deploy runs
+(`MWCTL=<path>` overrides it for one run). middleware is folding `mwctl` and its other tools into
+one binary, `mw`, which keeps answering to the name `mwctl`; when that lands, that variable and
+`nix/mwctl.nix` are the two places that change.
+
+**Trying it with no board and no machine.** `emco-lathe-node` is middleware's Linux node with the
+simulated PC Turn 50 registered as the driver `sim`. `just check deploy` starts two of them on this
+computer with a Zenoh router on loopback and a PTY pair standing in for the USB cable, runs the
+recipes above against them, and checks that each payload ends up running and publishing
+(`tools/deploy-selftest.sh` lists what that does and does not cover). Nothing real moves.
+
+The KD240's card image and its system updates are separate: [`kd240/justfile`](kd240/justfile)
+and [`kd240/BRINGUP.md`](kd240/BRINGUP.md).
+
+### Moving the middleware pin
+
+Everything here builds against **one commit** of middleware's `main`, currently
+`5151cbc7b2f82bb98667b7582066f86cfc04b98f` (2026-12-11; payload ABI v10). It is named in
+`flake.nix` and `flake.lock`, in the `rev = "…"` of every middleware dependency in
+`cnc/Cargo.toml`, `kd240/Cargo.toml` and `kd240/fleet/Cargo.toml`, in five `Cargo.lock` files, and
+by hash in `nix/middleware-pin.nix`. To move it:
+
+1. Replace the commit in `flake.nix` and the three `Cargo.toml` files.
+2. `nix flake update middleware`.
+3. `cargo update -p middleware` in `cnc/`, `kd240/`, `kd240/fleet/`, `kd240/web/` and `sender/core/`.
+4. Put `flake.lock`'s new `narHash` for middleware in `nix/middleware-pin.nix`, keyed by
+   `middleware-<the version in middleware's Cargo.toml>`.
+5. `just check` — `just check pin` alone says which place still names another commit.
 
 ## Status, honestly
 

@@ -16,7 +16,7 @@
 # `cargo build --release --target wasm32-unknown-unknown -p cnc-physical`).
 [workspace]
 resolver = "2"
-members = ["model", "physical", "process", "hil", "sim"]
+members = ["model", "physical", "process", "hil", "sim", "node"]
 
 [workspace.package]
 edition = "2021"
@@ -32,11 +32,11 @@ serde_json = "1"
 # holds the commit, `cargo update` moves it): the ABI's machine messages, recipe-core's S88 phases,
 # the payload SDK, mw-posix-node and mwctl for the host-in-the-loop tests.
 # Against a local checkout: cargo --config 'patch."https://github.com/jvishnefske/middleware".middleware.path="../../middleware"' …
-middleware = { git = "https://github.com/jvishnefske/middleware", branch = "main", default-features = false }
-recipe-core = { git = "https://github.com/jvishnefske/middleware", branch = "main" }
-mw-payload = { git = "https://github.com/jvishnefske/middleware", branch = "main", default-features = false }
-mw-posix-node = { git = "https://github.com/jvishnefske/middleware", branch = "main" }
-mwctl = { git = "https://github.com/jvishnefske/middleware", branch = "main" }
+middleware = { git = "https://github.com/jvishnefske/middleware", rev = "5151cbc7b2f82bb98667b7582066f86cfc04b98f", default-features = false }
+recipe-core = { git = "https://github.com/jvishnefske/middleware", rev = "5151cbc7b2f82bb98667b7582066f86cfc04b98f" }
+mw-payload = { git = "https://github.com/jvishnefske/middleware", rev = "5151cbc7b2f82bb98667b7582066f86cfc04b98f", default-features = false }
+mw-posix-node = { git = "https://github.com/jvishnefske/middleware", rev = "5151cbc7b2f82bb98667b7582066f86cfc04b98f" }
+mwctl = { git = "https://github.com/jvishnefske/middleware", rev = "5151cbc7b2f82bb98667b7582066f86cfc04b98f" }
 
 [profile.release]
 opt-level = "s"

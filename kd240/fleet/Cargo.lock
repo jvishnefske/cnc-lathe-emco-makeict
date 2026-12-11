@@ -308,7 +308,7 @@ dependencies = [
 [[package]]
 name = "board-pins"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 
 [[package]]
 name = "bs58"
@@ -1894,7 +1894,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "middleware"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "ed25519-dalek",
  "heapless",
@@ -1948,13 +1948,14 @@ dependencies = [
 [[package]]
 name = "mwctl"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "board-pins",
  "cryptoki",
  "ed25519-dalek",
  "middleware",
  "p256",
+ "serde_json",
  "serialport",
  "sha2",
  "wasm-hdl-ref",
@@ -4036,7 +4037,7 @@ dependencies = [
 [[package]]
 name = "wasm-hdl-ref"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "middleware",
 ]
@@ -4253,7 +4254,7 @@ dependencies = [
 [[package]]
 name = "wire-core"
 version = "26.11.25"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "board-pins",
  "libm",

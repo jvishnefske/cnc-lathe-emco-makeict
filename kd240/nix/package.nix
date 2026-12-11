@@ -47,7 +47,7 @@ rustPlatform.buildRustPackage {
     lockFile = ../Cargo.lock;
     # middleware (cnc/model's machine messages, recipe-core), a git
     # dependency pinned to a commit: one checkout for every crate in it.
-    outputHashes."middleware-0.5.0" = "sha256-Li7lffgoOKJ47wb0kbDjBlz7u44ZR/PoLij7oRXbMcE=";
+    outputHashes = import ../../nix/middleware-pin.nix;
   };
 
   # The capture test runs the repository's decoder over a pty capture.

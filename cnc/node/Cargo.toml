@@ -1,0 +1,12 @@
+[package]
+name = "emco-lathe-node"
+description = "mw-posix-node with the lathe's machine models registered: `sim`, the simulated PC Turn 50 (cnc-sim). The node the payloads are deployed to on a bench with no machine; `binding` prints the physical payload's channel binding for `mwctl bind`."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+mw-posix-node.workspace = true
+cnc-sim.workspace = true
+cnc-model = { workspace = true, features = ["alloc"] }

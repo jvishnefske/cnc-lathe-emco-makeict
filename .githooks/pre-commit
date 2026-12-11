@@ -60,6 +60,8 @@ CRATES=(
     "cnc/process|--all-targets"
     "cnc/process|--target wasm32-unknown-unknown"
     "cnc/hil|--all-targets"
+    "cnc/node|--all-targets"
+    "cnc/sim|--all-targets"
     "firmware/rs485-bridge|"
     "firmware/rs485-bridge|--no-default-features --features board-f407-discovery"
 )

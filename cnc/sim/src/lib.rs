@@ -386,7 +386,11 @@ impl SimDriver {
                 let tx_s = dx.abs() / f64::from(self.cfg.x.rapid_um_s.max(1));
                 let tz_s = dz.abs() / f64::from(self.cfg.z.rapid_um_s.max(1));
                 let t = tx_s.max(tz_s);
-                if t > 0.0 { dist / t } else { f64::INFINITY }
+                if t > 0.0 {
+                    dist / t
+                } else {
+                    f64::INFINITY
+                }
             } else if seg.flags & Segment::SYNC != 0 {
                 f64::from(seg.feed) * self.spindle.abs() / 60.0
             } else {

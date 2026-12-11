@@ -16,15 +16,22 @@
     # pub/sub, req/resp and kv, signed payloads and their trust, the S88
     # recipe core, and the POSIX node that hosts payloads.
     #
-    # Tracks middleware's main; flake.lock holds the commit, and
-    # `nix flake update middleware` moves it to main's head. Against a
-    # local checkout:
+    # Pinned to one commit of middleware's main, the same one the Cargo
+    # workspaces name (`rev = …` in cnc/, kd240/ and kd240/fleet) and
+    # nix/mwctl.nix builds mwctl from; tools/check-middleware-pin.sh holds
+    # them together, and README.md ("Moving the middleware pin") is how it
+    # moves. Against a local checkout:
     #   nix build … --override-input middleware git+file://$PWD/../middleware
     # (`just dev-middleware` in kd240/justfile).
     middleware = {
       url = "github:jvishnefske/middleware/5151cbc7b2f82bb98667b7582066f86cfc04b98f";
       inputs.nixpkgs.follows = "nixpkgs";
-      inputs.rust-overlay.follows = "rust-overlay";
+      # rust-overlay is NOT followed: middleware's service binaries are built
+      # with the nightly its rust-std input pins (nix/linux-none.nix there),
+      # and that nightly must exist in the rust-overlay it is evaluated
+      # with. Its own lock has one that does; ours pins an older overlay for
+      # this repository's stable toolchain ("Nightly 2026-09-08 is not
+      # available" was the board's system failing to evaluate).
     };
   };
 
@@ -275,6 +282,15 @@
             # ST-LINK. Not needed to BUILD it, and not needed at all for the
             # host-side tests, which is most of what there is to run.
             probe-rs-tools
+
+            # The root justfile (`just build | check | deploy usb|lan`).
+            # mwctl is middleware's, built from the pinned commit; zenohd is
+            # the router `just check deploy` starts on loopback for its
+            # local node; shellcheck is for the scripts under tools/.
+            just
+            mwctl
+            zenoh
+            shellcheck
 
             git
           ];

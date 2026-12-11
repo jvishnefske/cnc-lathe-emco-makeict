@@ -16,6 +16,21 @@
 #               PTY kd240/scripts/claim.sh opens onto a node's claim link
 #   <node>      a node id, 16 hex digits, as `mwctl info` and `scout` print it
 #
+# A BOARD PLUGGED INTO ANOTHER MACHINE (a microcontroller on the KD240's USB,
+# not on this computer's) has no port here, and `usb` with no port will not
+# list it. Two ways to reach it, neither run against hardware yet:
+#   * through that machine's node or gateway, over the LAN: if it bridges
+#     the board (middleware's mw-gateway, MW_GATEWAY_SERIAL) the board
+#     answers under its own node id, so
+#         EMCO_ZENOH=tcp/<host>:7447 just deploy lan <the board's node id>
+#   * by carrying its serial port here over SSH, as kd240/scripts/claim.sh
+#     does for a claim link, and naming the PTY as the port:
+#         socat pty,raw,echo=0,link=$XDG_RUNTIME_DIR/board.tty \
+#               EXEC:'ssh <user>@<host> socat - /dev/ttyACM0\,raw\,echo=0'
+#         just deploy usb $XDG_RUNTIME_DIR/board.tty
+#     (mwctl on a PTY is what `just check deploy` runs.)
+# Either way the node id shown before a start is the far board's: read it.
+#
 # WITHOUT `start` NOTHING RUNS: the image is stored and, for `physical`, the
 # binding recorded. An install replaces a running payload's image, so over a
 # serial port the node stops what it was running first; over Zenoh it stages
@@ -104,6 +119,7 @@ if [ -z "$target" ]; then
         [ -n "$found" ] || say "  none"
         say "then: just deploy usb <port>             (asks the node who it is)"
         say "A port may be the lathe's RS-485 adapter: name only a port you know is a node's."
+        say "A board on another machine's USB (the KD240's) is not listed here: see the head of tools/mw-deploy.sh."
         exit 0
     fi
     say "middleware nodes on the LAN (mwctl scout; read only):"

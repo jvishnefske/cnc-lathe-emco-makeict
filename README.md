@@ -130,6 +130,13 @@ just deploy lan 00000000e3c0a002 process start
 | signing | an unclaimed node takes an unsigned install (trust on first use); a claimed one needs the signer | every install, binding and start is signed; mwctl refuses to send one unsigned |
 | a claim | here: `mwctl --port <port> trust claim` pins your signer's key | never: a claim does not pass the mesh |
 
+**A board plugged into another machine.** `just deploy usb` sees only this computer's serial
+ports. A microcontroller board on the KD240's USB is reached either through the KD240, over the
+LAN (`EMCO_ZENOH=tcp/<kd240>:7447 just deploy lan <the board's node id>`, when the node or gateway
+there bridges it), or by carrying its serial port here over SSH with socat and naming that PTY as
+the port; `tools/mw-deploy.sh` has both commands. Neither has been run against hardware. Asking is
+always safe: `just deploy lan <node>` with no payload only reads `info` and the manifest.
+
 **Starting is a separate, confirmed act.** Without `start` the recipe stores the image and the
 binding and the payload stays stopped. With `start` it first shows what the node says it is, then
 asks for the node's 16-digit id to be typed back (`EMCO_DEPLOY_CONFIRM=<node id>` where there is no

@@ -59,9 +59,12 @@ token target=host:
 dev-middleware *args:
     nix {{args}} --override-input middleware git+file://$(realpath ../../middleware)
 
-# Move the flake's middleware pin to that checkout's branch head.
+# Re-lock the flake's middleware input after its commit was changed in
+# ../flake.nix. The Cargo workspaces and nix/middleware-pin.nix name the same
+# commit: the root README, "Moving the middleware pin", has every step, and
+# `just check pin` (root justfile) says which place still disagrees.
 bump-middleware:
-    cd .. && nix flake update middleware
+    cd .. && nix flake update middleware && tools/check-middleware-pin.sh
 
 # A release bundle for the A/B card (fleet/README.md, "Publish a release").
 bundle:

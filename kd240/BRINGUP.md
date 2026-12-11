@@ -205,23 +205,25 @@ which uses the simulator's point names (`cnc/model/src/config.rs`,
   * **posix-node's `sys/*` keys over Zenoh** are on middleware's main
     (`sys/info`, `sys/log`, `sys/manifest`, per node). Not yet checked on
     the board.
-  * **mwctl is not a flake output.** Build it from main with
-    `cargo install --locked --git https://github.com/jvishnefske/middleware
-    --branch main --features zenoh mwctl`.
-  * **The signed control target.** mwctl over Zenoh signs start/stop for
-    the RT1050's address rule (`02` plus the node id's last five bytes)
-    unless `--target` is given. `gw/sys` uses the node id's first six
-    bytes. W4a decides which rule posix-node uses. Until then the right
-    `--target` is unknown.
+  * **mwctl is the flake's** (`packages.mwctl`, `nix/mwctl.nix`): built
+    from the pinned middleware commit with `zenoh`, and on PATH in
+    `nix develop`. The root justfile's `just deploy lan <node> physical|process`
+    runs the same upload, bind and start as the commands above
+    (`tools/mw-deploy.sh`; the root README, "Deploying to a node").
+  * **The signed control target is mwctl's default.** A posix-node takes a
+    start signed for `02` plus the node id's last five bytes, which is what
+    mwctl signs without `--target`: run against two local nodes through a
+    zenohd by `just check deploy` (middleware 5151cbc). Not yet checked on
+    the board.
   * **The physical payload only binds against `sim`.** The binding names
     the simulator's points. The KD240 driver has only `pl_present` plus the
     configured inputs, so with `driver = "kd240"` the bind cannot resolve.
     Use step 5's `sim` driver until a KD240 IoMap exists (on the board that
-    needs a lathe node binary with `cnc-sim`: "After the middleware pin
-    bump").
-  * mwctl's help is ambiguous about `bind` over Zenoh. Its option text says
-    a key is "required over Zenoh", but bind is not in the module's list of
-    Zenoh commands. Check this when W4a lands.
+    needs the lathe's node binary, `emco-lathe-node`, in the image: "After
+    the middleware pin bump").
+  * **`bind` over Zenoh is signed and accepted**: a claimed posix-node took
+    a signed binding off the mesh in `just check deploy`, and refused an
+    install signed by a key it had not pinned.
 
 ## 4. Enable `ui` and `fleetInterlock`
 
@@ -437,21 +439,35 @@ old one as `key.old`.
 
 ## After the middleware pin bump
 
-The lathe tracks middleware's main (flake.nix; the Cargo workspaces use
-`branch = "main"`). It used to pin 514f974 on `stack/posix-node`. What
-moving to main meant here:
+The lathe pins one commit of middleware's main, 5151cbc (2026-12-11), in
+flake.nix and in the Cargo workspaces (`rev = …`); the root README, "Moving
+the middleware pin", is how it moves and `just check pin` holds the places
+together. It used to pin 514f974 on `stack/posix-node`, then tracked main
+by branch. What moving to main meant here:
 
 * **posix-node and mwctl open a PTY** (the fixes of `bc80998` and
   `d511c86`): in main. `kd240Mesh.ptyLocalSerial = true` in `flake.nix`
-  turns the claim link on (step 2). `claim.sh` needs an mwctl built from
-  main on the laptop; mwctl is not a flake output.
+  turns the claim link on (step 2). `claim.sh` needs an mwctl from main on
+  the laptop: the one in `nix develop` (`packages.mwctl`).
 * **The simulated lathe moved here.** Main's posix-node has no `sim`
   driver: a binary embedding the node supplies its machine model by name
-  (`mw_posix_node::app::main_with_drivers`). The simulator is now
-  `cnc/sim` (`cnc-sim`), used by the host tests. The board runs
-  middleware's binary, so `driver = "sim"` fails at start ("this binary
-  has no such driver") until the lathe builds its own node binary with
-  `cnc-sim` registered as `sim`.
+  (`mw_posix_node::app::main_with_drivers`). The simulator is `cnc/sim`
+  (`cnc-sim`), and `cnc/node` builds `emco-lathe-node`, the node with it
+  registered as `sim` (`just build`). The host tests and `just check
+  deploy` run it on the build machine. **The board's image still runs
+  middleware's binary**, so `driver = "sim"` on the board fails at start
+  ("this binary has no such driver") until `emco-lathe-node` is
+  cross-built for aarch64 and set as `services.emco-mesh.posixNodePackage`.
+* **The signer is named once.** mwctl reads `MW_SIGNER` (`pkcs11:<LABEL>`
+  or a key file), else `signer` in `~/.config/mwctl/config.toml`; `--key`
+  and `--pkcs11` on a command still win, so `bringup.sh` and `claim.sh`
+  work as they did. `mwctl signer` prints the one in effect.
+* **A signed deploy straight off the mesh.** `mwctl --zenoh <endpoint>
+  --node <id>` installs, binds, starts and stops a payload on a posix-node
+  (a claimed node checks the signature against the key it pinned; mwctl
+  refuses to send an unsigned install or start over Zenoh at all).
+  `sys/trust/claim` is still not served over the mesh: claim over the
+  serial port first.
 * **Static zenohd 1.10.1** (`f70ea67`, W4b-0). Nothing to do here:
   `kd240Mesh.zenohd` picks up `zenohd-aarch64` by itself, and the eval
   check then reports `1.10.1 from middleware`.
@@ -472,12 +488,11 @@ moving to main meant here:
 |---|---|---|
 | 1 | a freshly written image booted once (the board's card was converted in place) | a bench run |
 | 2 | the claim link checked on the board (main's PTY fixes, `ptyLocalSerial = true`) | a bench run |
-| 2 | an mwctl that opens a PTY (`--port` on claim.sh's socat PTY) | an mwctl built from middleware main |
+| 2 | an mwctl that opens a PTY (`--port` on claim.sh's socat PTY), run against the board | the flake's mwctl (`nix develop`); a bench run |
 | 2 | the fleet agent on the default configuration, or the A/B card booted | `nix/ab.nix` on a board |
 | 3 | posix-node's `sys/*` keys over Zenoh, checked on the board | a bench run (in middleware main) |
-| 5 | `driver = "sim"` on the board (main's binary has no `sim`) | a lathe node binary registering `cnc-sim` |
-| 3 | an `mwctl` package (`--features zenoh`) from the flake | middleware flake / lathe flake |
-| 3 | the signed control target rule for posix-node over Zenoh | W4a |
+| 5 | `driver = "sim"` on the board (main's binary has no `sim`) | `emco-lathe-node` (`cnc/node`) cross-built for aarch64 and set as `posixNodePackage` |
+| 3 | the deploy over Zenoh checked on the board (it runs against local nodes in `just check deploy`) | a bench run |
 | 3, 7 | a KD240 IoMap and pin map (the physical payload binds only to `sim`) | doc 65 §1–2, `cnc/model` |
 | 4 | `fleetInterlock` doing anything on `kd240` (needs the agent) | as step 2 |
 | 7 | GPIO device access for `mw-posix-node` (group, udev rule) | `nix/mesh.nix` |

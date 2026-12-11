@@ -327,7 +327,7 @@ dependencies = [
 name = "cnc-model"
 version = "0.1.0"
 dependencies = [
- "middleware 0.5.0",
+ "middleware",
  "recipe-core",
  "serde",
 ]
@@ -639,7 +639,7 @@ dependencies = [
  "emco-bridge-core",
  "emco-sender-core",
  "http-body-util",
- "middleware 26.11.21",
+ "middleware",
  "rustix",
  "serde",
  "serde_json",
@@ -1554,16 +1554,8 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "middleware"
-version = "0.5.0"
-source = "git+https://github.com/jvishnefske/middleware?rev=514f9747c114f70058361db13365f5efd806775e#514f9747c114f70058361db13365f5efd806775e"
-dependencies = [
- "heapless",
-]
-
-[[package]]
-name = "middleware"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "heapless",
  "sha2",
@@ -1606,11 +1598,11 @@ dependencies = [
 
 [[package]]
 name = "mw-payload"
-version = "0.1.0"
-source = "git+https://github.com/jvishnefske/middleware?rev=514f9747c114f70058361db13365f5efd806775e#514f9747c114f70058361db13365f5efd806775e"
+version = "26.11.21"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "embedded-hal",
- "middleware 0.5.0",
+ "middleware",
 ]
 
 [[package]]
@@ -2197,8 +2189,8 @@ dependencies = [
 
 [[package]]
 name = "recipe-core"
-version = "0.1.0"
-source = "git+https://github.com/jvishnefske/middleware?rev=514f9747c114f70058361db13365f5efd806775e#514f9747c114f70058361db13365f5efd806775e"
+version = "26.11.21"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "state-table",
 ]
@@ -2885,8 +2877,8 @@ dependencies = [
 
 [[package]]
 name = "state-table"
-version = "0.1.0"
-source = "git+https://github.com/jvishnefske/middleware?rev=514f9747c114f70058361db13365f5efd806775e#514f9747c114f70058361db13365f5efd806775e"
+version = "26.11.21"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 
 [[package]]
 name = "static_assertions"

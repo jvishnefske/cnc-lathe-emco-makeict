@@ -307,8 +307,10 @@ impl<'a> Batch<'a> {
     /// Its segments.
     pub fn segments(&self) -> impl Iterator<Item = Segment> + 'a {
         self.body
-            .chunks_exact(Segment::LEN)
-            .filter_map(Segment::decode)
+            .as_chunks::<{ Segment::LEN }>()
+            .0
+            .iter()
+            .filter_map(|c| Segment::decode(c))
     }
 
     /// How many.
@@ -331,7 +333,9 @@ pub fn decode_segments(body: &[u8]) -> Option<Batch<'_>> {
         return None;
     }
     if rest
-        .chunks_exact(Segment::LEN)
+        .as_chunks::<{ Segment::LEN }>()
+        .0
+        .iter()
         .any(|c| Segment::decode(c).is_none())
     {
         return None;

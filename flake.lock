@@ -41,20 +41,21 @@
         ],
         "rust-overlay": [
           "rust-overlay"
-        ]
+        ],
+        "rust-std": "rust-std"
       },
       "locked": {
-        "lastModified": 1795033109,
-        "narHash": "sha256-Li7lffgoOKJ47wb0kbDjBlz7u44ZR/PoLij7oRXbMcE=",
+        "lastModified": 1797021026,
+        "narHash": "sha256-AinloQxGKQeEqRl6LjVZiM1ynU05VphYks5ZU/WXTvo=",
         "owner": "jvishnefske",
         "repo": "middleware",
-        "rev": "514f9747c114f70058361db13365f5efd806775e",
+        "rev": "5151cbc7b2f82bb98667b7582066f86cfc04b98f",
         "type": "github"
       },
       "original": {
         "owner": "jvishnefske",
         "repo": "middleware",
-        "rev": "514f9747c114f70058361db13365f5efd806775e",
+        "rev": "5151cbc7b2f82bb98667b7582066f86cfc04b98f",
         "type": "github"
       }
     },
@@ -116,6 +117,22 @@
       "original": {
         "owner": "oxalica",
         "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "rust-std": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796251048,
+        "narHash": "sha256-+5t8I6/SYXfHlS1WVmN8SYHbN4uUjjC7mq0+o5TPnjI=",
+        "owner": "jvishnefske",
+        "repo": "rust-std",
+        "rev": "218f27fbd63f1c3c926697265f06916072c79614",
+        "type": "github"
+      },
+      "original": {
+        "owner": "jvishnefske",
+        "repo": "rust-std",
         "type": "github"
       }
     },

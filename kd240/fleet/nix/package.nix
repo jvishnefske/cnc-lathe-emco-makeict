@@ -34,9 +34,7 @@ rustPlatform.buildRustPackage {
   cargoLock = {
     lockFile = ../Cargo.lock;
     # The middleware git dependencies (one checkout of one commit).
-    outputHashes = {
-      "middleware-0.5.0" = "sha256-Li7lffgoOKJ47wb0kbDjBlz7u44ZR/PoLij7oRXbMcE=";
-    };
+    outputHashes = import ../../../nix/middleware-pin.nix;
   };
   cargoBuildFlags = pick;
   cargoTestFlags = pick;

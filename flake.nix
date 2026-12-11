@@ -22,7 +22,7 @@
     #   nix build … --override-input middleware git+file://$PWD/../middleware
     # (`just dev-middleware` in kd240/justfile).
     middleware = {
-      url = "github:jvishnefske/middleware/main";
+      url = "github:jvishnefske/middleware/5151cbc7b2f82bb98667b7582066f86cfc04b98f";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.rust-overlay.follows = "rust-overlay";
     };
@@ -151,10 +151,13 @@
         emco-kd240 = pkgs.callPackage ./kd240/nix/package.nix { egui = kd240-egui; };
         # The fleet tools for this machine (the emco-fleet CLI, the server).
         emco-fleet = pkgs.callPackage ./kd240/fleet/nix/package.nix { };
+        # mwctl from the pinned middleware commit (nix/mwctl.nix): what the
+        # root justfile's `deploy` recipes run.
+        mwctl = pkgs.callPackage ./nix/mwctl.nix { inherit rust middleware; };
       in
       {
         packages = {
-          inherit linuxcnc yapps2 kd240-egui emco-kd240 emco-fleet;
+          inherit linuxcnc yapps2 kd240-egui emco-kd240 emco-fleet mwctl;
           # The fleet server's OCI image (kd240/fleet/README.md, "Deploy").
           emco-fleet-image = pkgs.callPackage ./kd240/fleet/nix/image.nix { };
           default = linuxcnc;

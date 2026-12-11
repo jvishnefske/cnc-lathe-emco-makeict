@@ -251,7 +251,7 @@ dependencies = [
 [[package]]
 name = "board-pins"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 
 [[package]]
 name = "bs58"
@@ -816,6 +816,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c815b3ed4213d85d6cfd274b871f430c0681084e28dfd4a537877f47f844ec83"
 
 [[package]]
+name = "emco-lathe-node"
+version = "0.1.0"
+dependencies = [
+ "cnc-model",
+ "cnc-sim",
+ "mw-posix-node",
+]
+
+[[package]]
 name = "emco-rules"
 version = "0.1.0"
 dependencies = [
@@ -853,7 +862,7 @@ dependencies = [
 [[package]]
 name = "esp-base"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "board-pins",
  "embedded-storage",
@@ -1853,9 +1862,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "memoffset"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
+dependencies = [
+ "autocfg",
+]
+
+[[package]]
 name = "middleware"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "bytes",
  "ed25519-dalek",
@@ -1908,9 +1926,10 @@ dependencies = [
 [[package]]
 name = "mw-gateway"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "embedded-io-async",
+ "libc",
  "middleware",
  "mw-service",
  "mwctl",
@@ -1922,7 +1941,7 @@ dependencies = [
 [[package]]
 name = "mw-payload"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "embedded-hal",
  "middleware",
@@ -1931,7 +1950,7 @@ dependencies = [
 [[package]]
 name = "mw-posix-node"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "embedded-storage",
  "esp-base",
@@ -1941,6 +1960,7 @@ dependencies = [
  "mw-gateway",
  "mw-service",
  "mwctl",
+ "nix 0.29.0",
  "p256",
  "pnet_datalink",
  "rcgen",
@@ -1954,7 +1974,7 @@ dependencies = [
 [[package]]
 name = "mw-service"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "middleware",
  "opentelemetry",
@@ -1972,13 +1992,14 @@ dependencies = [
 [[package]]
 name = "mwctl"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "board-pins",
  "cryptoki",
  "ed25519-dalek",
  "middleware",
  "p256",
+ "serde_json",
  "serialport",
  "sha2",
  "wasm-hdl-ref",
@@ -2015,6 +2036,7 @@ dependencies = [
  "cfg-if",
  "cfg_aliases",
  "libc",
+ "memoffset",
 ]
 
 [[package]]
@@ -2744,7 +2766,7 @@ dependencies = [
 [[package]]
 name = "recipe-core"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "state-table",
 ]
@@ -3452,7 +3474,7 @@ dependencies = [
 [[package]]
 name = "state-table"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 
 [[package]]
 name = "static_assertions"
@@ -4188,7 +4210,7 @@ dependencies = [
 [[package]]
 name = "wasm-hdl-ref"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "middleware",
 ]
@@ -4196,7 +4218,7 @@ dependencies = [
 [[package]]
 name = "wasm-host"
 version = "26.11.21"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "heapless",
  "middleware",
@@ -4461,7 +4483,7 @@ dependencies = [
 [[package]]
 name = "wire-core"
 version = "26.11.25"
-source = "git+https://github.com/jvishnefske/middleware?branch=main#a33635ed5438d79807f81d2e1247611341a59d05"
+source = "git+https://github.com/jvishnefske/middleware?rev=5151cbc7b2f82bb98667b7582066f86cfc04b98f#5151cbc7b2f82bb98667b7582066f86cfc04b98f"
 dependencies = [
  "board-pins",
  "libm",

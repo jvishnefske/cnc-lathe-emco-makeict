@@ -131,9 +131,9 @@ them end to end against a fake card that also plays U-Boot's part.
 | `../nix/fleet.nix` | `services.emco-fleet-agent`, the NixOS module for the board (off by default) |
 | `../nix/ab.nix` | the A/B card: layout, `boot.scr`, the slot's squashfs store, the bundle and the card image |
 
-The workspace takes middleware as git dependencies tracking main
-(github.com/jvishnefske/middleware); Cargo.lock holds the commit, as
-flake.lock does for the flake.
+The workspace takes middleware as git dependencies at the commit the flake
+pins (github.com/jvishnefske/middleware; the root README, "Moving the
+middleware pin").
 
 ```sh
 cd kd240/fleet

@@ -396,7 +396,7 @@ step3() {
         fi
     done
 
-    # mwctl with the zenoh feature (not a flake output; built from the pin).
+    # mwctl with the zenoh feature (the flake's mwctl package; in the dev shell).
     if have mwctl; then
         local out
         out=$(timeout 5 mwctl --zenoh tcp/127.0.0.1:9 --node 0000000000000001 info 2>&1 || true)
@@ -406,8 +406,7 @@ step3() {
         esac
     else
         bad "no mwctl on PATH"
-        say "  cargo install --locked --git https://github.com/jvishnefske/middleware \\"
-        say "    --branch main --features zenoh mwctl"
+        say "  run this inside 'nix develop': the shell has mwctl, built from the pinned middleware"
         r=1
     fi
     if [ ${#KEYARGS[@]} -eq 0 ]; then

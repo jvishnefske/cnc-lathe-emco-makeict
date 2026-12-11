@@ -8,13 +8,13 @@ use std::rc::Rc;
 
 use cnc_model::wire::{self, CmState};
 use cnc_model::{IoMap, PhysicalConfig};
+use cnc_sim::{SimConfig, SimDriver};
 use middleware::loader::control::Page;
 use middleware::loader::manifest::Manifest;
 use middleware::transport::RequestMeta;
 use middleware::{Key, SenderId};
 use mw_posix_node::controller::Controller;
 use mw_posix_node::device::{Clock, Out};
-use cnc_sim::{SimConfig, SimDriver};
 use mw_posix_node::flash::mem::{Disk, MemSectors};
 use mw_posix_node::flash::SectorFlash;
 use mw_posix_node::layout::SECTORS;

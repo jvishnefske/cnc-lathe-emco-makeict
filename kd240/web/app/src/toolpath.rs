@@ -157,7 +157,7 @@ pub fn show(
     }
 
     let painter = painter.with_clip_rect(rect);
-    let axis = Stroke::new(1.0, visuals.weak_text_color());
+    let axis = Stroke::new(1.0_f32, visuals.weak_text_color());
     // The centreline (X0) and the work face (Z0).
     let left = view.to_world(rect, rect.left_center()).0;
     let right = view.to_world(rect, rect.right_center()).0;
@@ -187,7 +187,7 @@ pub fn show(
                 if mirrored {
                     c = c.gamma_multiply(0.3);
                 }
-                let width = if hot { 3.0 } else { 1.5 };
+                let width = if hot { 3.0_f32 } else { 1.5_f32 };
                 let stroke = Stroke::new(width, if hot { Color32::YELLOW } else { c });
                 if seg.kind == SegKind::Rapid {
                     painter.extend(Shape::dashed_line(&pts, stroke, 5.0, 4.0));
@@ -209,7 +209,7 @@ pub fn show(
                 Pos2::new(p.x + s * 0.6, p.y - s * 1.6),
             ],
             Color32::from_rgba_unmultiplied(0xff, 0xd0, 0x40, 0xd0),
-            Stroke::new(1.0, Color32::BLACK),
+            Stroke::new(1.0_f32, Color32::BLACK),
         ));
     }
 

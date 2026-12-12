@@ -30,8 +30,9 @@ HELP="usage: bringup.sh [options]
                         card (just flash, which asks before writing)
   --key FILE            steps 2/3: an mwctl key file (claims the nodes, signs)
   --pkcs11 LABEL        steps 2/3: a PKCS#11 key for mwctl instead
-  --tunnel-port PORT    step 3: local end of the SSH tunnel to the board's
-                        loopback zenohd [17447]
+  --tunnel-port PORT    steps 3-5: local end of the SSH tunnel to the board's
+                        loopback (its zenohd in step 3, its lathe service
+                        in steps 4 and 5) [17447]
   --cyclictest-s N      step 6 --apply: run length, seconds [300]
   --cert FILE           step 8 --apply: the board's signed certificate
   --ca FILE             step 8 --apply: the Zenoh CA (edge-ca ca --zenoh)
@@ -97,6 +98,13 @@ fi
 if [ -n "$key" ] && [ -n "$pkcs11" ]; then
     echo "--key and --pkcs11: give one" >&2; exit 2
 fi
+# --tunnel-port ends up in ssh -L and in a URL: a port number, nothing else.
+case "$tunnel_port" in
+    "" | *[!0-9]*) echo "--tunnel-port takes a port number 1-65535: '$tunnel_port'" >&2; exit 2 ;;
+esac
+if [ "${#tunnel_port}" -gt 5 ] || [ "$((10#$tunnel_port))" -lt 1 ] || [ "$((10#$tunnel_port))" -gt 65535 ]; then
+    echo "--tunnel-port takes a port number 1-65535: '$tunnel_port'" >&2; exit 2
+fi
 # --host and --user go to ssh and scp: a name, never an option or a shell word.
 valid_name() { case "$1" in "" | -* | *[!A-Za-z0-9._-]*) return 1 ;; esac; }
 if ! valid_name "$host"; then
@@ -114,7 +122,12 @@ done
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 target="$user@$host"
-base="http://$host:8080"
+# The lathe service (emco-kd240) speaks plain HTTP on the board's port 8080.
+# This script only ever asks it through an SSH tunnel to the board's own
+# loopback (open_tunnel "$ui_port"): what it reads, and in step 5 the
+# board's token, never cross the LAN in the clear.
+ui_port=8080
+api="http://127.0.0.1:$tunnel_port"
 
 # ------------------------------------------------------------ output
 
@@ -176,9 +189,10 @@ key_args() {
     if [ -n "$pkcs11" ]; then KEYARGS=(--pkcs11 "$pkcs11"); fi
 }
 
-# GET a JSON path from the lathe service, e.g. state_field transport.
+# GET a JSON path from the lathe service, e.g. state_field transport. Needs
+# the tunnel to the service (open_tunnel "$ui_port").
 state_field() {
-    curl -fsS --max-time 5 "$base/api/state" 2>/dev/null | python3 -c '
+    curl -fsS --max-time 5 "$api/api/state" 2>/dev/null | python3 -c '
 import json, sys
 v = json.load(sys.stdin)
 for k in sys.argv[1].split("."):
@@ -356,13 +370,17 @@ close_tunnel() {
 }
 trap close_tunnel EXIT
 
+# An SSH tunnel from 127.0.0.1:$tunnel_port here to a port on the board's
+# own loopback: open_tunnel 7447 (its zenohd), open_tunnel "$ui_port" (the
+# lathe service). One at a time; close_tunnel ends it.
 open_tunnel() {
+    local remote_port=$1
     if (exec 3<>"/dev/tcp/127.0.0.1/$tunnel_port") 2>/dev/null; then
         bad "127.0.0.1:$tunnel_port is already in use (a leftover tunnel?): pick --tunnel-port"
         return 1
     fi
     ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -N \
-        -L "127.0.0.1:$tunnel_port:127.0.0.1:7447" "$target" </dev/null &
+        -L "127.0.0.1:$tunnel_port:127.0.0.1:$remote_port" "$target" </dev/null &
     tunnel_pid=$!
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         if (exec 3<>"/dev/tcp/127.0.0.1/$tunnel_port") 2>/dev/null && kill -0 "$tunnel_pid" 2>/dev/null; then
@@ -434,7 +452,7 @@ step3() {
         return 2
     fi
 
-    open_tunnel || { bad "the SSH tunnel to the board's zenohd did not open"; return 1; }
+    open_tunnel 7447 || { bad "the SSH tunnel to the board's zenohd did not open"; return 1; }
     ok "tunnel open on 127.0.0.1:$tunnel_port"
     if ! "${m[@]}" --node "$UNIT" info; then
         gap "no answer on @mw/node/$UNIT/sys/info: posix-node serves no sys keys over Zenoh (W4a)"
@@ -473,8 +491,13 @@ step4() {
     if board_up; then
         if on_board systemctl show emco-kd240 -p ExecStart --value 2>/dev/null | grep -q -- '--mesh'; then
             ok "emco-kd240 runs with --mesh"
-            local tr
-            tr=$(state_field transport)
+            local tr=""
+            if open_tunnel "$ui_port"; then
+                tr=$(state_field transport)
+                close_tunnel
+            else
+                say "the SSH tunnel to the lathe service (the board's 127.0.0.1:$ui_port) did not open"
+            fi
             if [ "$tr" = mesh ]; then ok "GET /api/state: transport mesh"; else bad "GET /api/state: transport ${tr:-no answer} (want mesh)"; r=1; fi
         else
             say "emco-kd240 runs on its virtual machine (no --mesh)"; r=1
@@ -504,9 +527,19 @@ step4() {
 # ------------------------------------------------------------ step 5
 
 step5() {
-    local r=0
+    local rc=0
     say "needs: services.emco-mesh.driver = \"sim\" and ui = true deployed, payloads running (step 3)"
     board_up || return 1
+    # Everything said to the lathe service goes through the tunnel.
+    open_tunnel "$ui_port" || { bad "the SSH tunnel to the lathe service (the board's 127.0.0.1:$ui_port) did not open"; return 1; }
+    bench_test || rc=$?
+    close_tunnel
+    return "$rc"
+}
+
+# Step 5 proper, with the tunnel to the lathe service open.
+bench_test() {
+    local r=0
     local drv
     drv=$(unit_env mw-posix-node | grep -o 'MW_POSIX_NODE_DRIVER=[a-z0-9]*' | cut -d= -f2) || drv=
     if [ "$drv" = sim ]; then ok "physical node driver: sim"; else bad "physical node driver: ${drv:-?} (want sim for the bench test)"; r=1; fi
@@ -517,17 +550,19 @@ step5() {
     tr=$(state_field transport)
     ps=$(state_field mesh.processState)
     run=$(state_field session.run)
-    if [ "$tr" = mesh ]; then ok "GET $base/api/state: transport mesh, run $run"; else bad "transport: ${tr:-no answer} (want mesh: step 4)"; r=1; fi
+    if [ "$tr" = mesh ]; then ok "GET /api/state (through the SSH tunnel): transport mesh, run $run"; else bad "transport: ${tr:-no answer} (want mesh: step 4)"; r=1; fi
     if [ -n "$ps" ] && [ "$ps" != null ]; then ok "process state heard: $ps"; else bad "no process state (payload not running?)"; r=1; fi
 
-    would "POST $base/api/command {\"kind\":\"home\"} with the board's token, wait for homed"
-    say "then by hand, in the UI at $base/: load a program, Run, Hold, Resume, Abort"
+    would "POST /api/command {\"kind\":\"home\"} through the SSH tunnel, with the board's token; wait for homed"
+    say "then by hand, in the UI: load a program, Run, Hold, Resume, Abort. The same way keeps"
+    say "the token off the LAN: ssh -N -L $ui_port:127.0.0.1:$ui_port $target, and the UI is on"
+    say "port $ui_port of this machine's own loopback"
     [ -n "$apply" ] || return "$r"
     if [ "$drv" != sim ] || [ "$r" -ne 0 ]; then bad "not commanding: the bench test needs the sim driver and a live process model"; return 1; fi
     local token i homed
     token=$(on_board sudo cat /var/lib/emco-kd240/token) || { bad "cannot read the token"; return 1; }
     curl -fsS --max-time 5 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
-        -d '{"kind":"home"}' "$base/api/command" >/dev/null || { bad "home refused"; return 1; }
+        -d '{"kind":"home"}' "$api/api/command" >/dev/null || { bad "home refused"; return 1; }
     for i in $(seq 1 60); do
         homed=$(state_field session.dro.homed)
         if [ "$homed" = true ]; then ok "homed after ${i}s"; return 0; fi

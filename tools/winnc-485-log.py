@@ -30,10 +30,13 @@ This is a reader for a text file. It opens no serial port and sends nothing.
 
 import argparse
 import json
+import os
 import re
 import sys
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
+
+from safepaths import confine
 
 # Addresses seen in the recording. The names are WinNC's (its FCode labels say
 # "AC-…" for the axis controller and "SPS-…" for the PLC); the PC is the
@@ -185,14 +188,21 @@ def render_dump(messages):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
-    ap.add_argument("log", help="a WinNC RS-485 recording (text)")
+    ap.add_argument("log", help="a WinNC RS-485 recording (text), under the "
+                                "working directory")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--dump", action="store_true", help="one line per message")
     g.add_argument("--json", action="store_true", help="every message as JSON")
     a = ap.parse_args(argv)
+    # The recording is read from under the working directory only: not
+    # through '..', an absolute path elsewhere or a symlink out of it.
+    try:
+        recording = confine(a.log, os.getcwd())
+    except ValueError as e:
+        ap.error("%s (the recording must be under the working directory)" % e)
     # The file is from a German Windows machine; its ASCII column has bytes
     # that aren't UTF-8. Only the hex is decoded, so latin-1 loses nothing.
-    with open(a.log, encoding="latin-1") as f:
+    with open(recording, encoding="latin-1") as f:
         msgs = parse(f.read())
     if a.json:
         json.dump([m.to_json() for m in msgs], sys.stdout, indent=1)

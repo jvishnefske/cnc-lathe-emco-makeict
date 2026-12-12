@@ -79,8 +79,11 @@ step "host: the decoder, and the corpus the Rust encoder wrote"
 python3 tools/test_emco_bridge.py
 
 step "host: the simulator end to end, through the real decoder"
-python3 tools/virtual-bridge.py --stdout --polls 40 > "${TMPDIR:-/tmp}/bridge-capture.bin"
-python3 tools/emco-capture.py --replay "${TMPDIR:-/tmp}/bridge-capture.bin" >/dev/null
+# The capture goes beside the firmware's build output: emco-capture.py reads
+# a capture from under the working directory only (this checkout, here).
+capture=firmware/rs485-bridge/target/bridge-capture.bin
+python3 tools/virtual-bridge.py --stdout --polls 40 > "$capture"
+python3 tools/emco-capture.py --replay "$capture" >/dev/null
 
 printf '\n\033[1mAll checks that do not need a board have passed.\033[0m\n'
 printf 'Untested until a board answers: USB enumeration, timestamp accuracy,\n'

@@ -231,8 +231,8 @@ pkgs.runCommand "kd240-uplink-eval"
        | ($n.wants | index($c)) and ($n.after | index($c)) and ($n.partOf | index($c))' --arg u "$u" --arg w "$w"
     check "claim on: emco-mesh-claim-link-$w runs as root (no User=)" \
       '.claimOn[$c].serviceConfig | has("User") | not' --arg c "$c"
-    check "claim on: emco-mesh-claim-link-$w has /run/emco-mesh-claim-$w, root 0755" \
-      '.claimOn[$c].serviceConfig | .RuntimeDirectory == "emco-mesh-claim-\($w)" and .RuntimeDirectoryMode == "0755"' \
+    check "claim on: emco-mesh-claim-link-$w has /run/emco-mesh-claim-$w, root 0750" \
+      '.claimOn[$c].serviceConfig | .RuntimeDirectory == "emco-mesh-claim-\($w)" and .RuntimeDirectoryMode == "0750"' \
       --arg c "$c" --arg w "$w"
     check "claim on: emco-mesh-claim-link-$w hands the slave to $u's user, admits root only" \
       '.claimOn[$c].serviceConfig.ExecStart

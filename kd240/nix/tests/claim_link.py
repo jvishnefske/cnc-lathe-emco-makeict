@@ -145,16 +145,86 @@ class ClaimLink(unittest.TestCase):
         self.assertTrue(stat.S_ISCHR(os.stat(self.tty).st_mode))
         self.assertTrue(os.isatty(self.open_node()))
 
-    def test_socket_0600_and_dir_0755_both_the_daemons(self):
-        # The node only follows tty through the dir; nothing in it is the node's.
+    def test_socket_0600_and_dir_0750_both_the_daemons(self):
+        # The node only follows tty through the dir; nothing in it is the
+        # node's. The dir is the daemon's, its group the owner's, and
+        # nobody else gets anything (setUp made it 0777).
         st = os.lstat(self.sock)
         self.assertTrue(stat.S_ISSOCK(st.st_mode))
         self.assertEqual(stat.S_IMODE(st.st_mode), 0o600)
         self.assertEqual(st.st_uid, os.geteuid())
         d = os.stat(self.dir)
-        self.assertEqual(stat.S_IMODE(d.st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE(d.st_mode), 0o750)
         self.assertEqual(d.st_uid, os.geteuid())
+        self.assertEqual(d.st_gid, pwd.getpwuid(os.getuid()).pw_gid)
         self.assertEqual(os.lstat(self.tty).st_uid, os.geteuid())
+
+    def test_with_no_owner_the_dir_is_the_daemons_alone(self):
+        other = os.path.join(self.tmp.name, "no-owner")
+        os.mkdir(other, 0o777)
+        proc = subprocess.Popen([sys.executable, "-I", DAEMON, "--dir", other],
+                                stderr=subprocess.PIPE, text=True)
+        try:
+            wait_for(lambda: os.path.exists(os.path.join(other, "sock")), what="sock")
+            self.assertEqual(stat.S_IMODE(os.stat(other).st_mode), 0o700)
+        finally:
+            proc.terminate()
+            proc.wait(WAIT)
+            proc.stderr.close()
+
+    # ---- where the directory may be: under the temporary directory here
+    # (under /run for root), and nowhere else
+
+    def refused(self, directory):
+        """The daemon on directory: its exit status and what it said."""
+        proc = start_daemon(directory)
+        try:
+            _, err = proc.communicate(timeout=WAIT)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        return proc.returncode, err
+
+    def test_a_directory_outside_the_allowed_root_is_refused(self):
+        # The parent of the temporary directory: a real directory, not ours
+        # to work in.
+        outside = os.path.dirname(os.path.realpath(tempfile.gettempdir()))
+        before = os.stat(outside).st_mode
+        rc, err = self.refused(outside)
+        self.assertEqual(rc, 1)
+        self.assertIn("refused", err)
+        self.assertIn("resolves outside", err)
+        self.assertEqual(os.stat(outside).st_mode, before)
+        self.assertFalse(os.path.lexists(os.path.join(outside, "sock")))
+
+    def test_dotdot_out_of_the_allowed_root_is_refused(self):
+        up = os.path.join(self.tmp.name, "..", "..")
+        rc, err = self.refused(up)
+        self.assertEqual(rc, 1)
+        self.assertIn("resolves outside", err)
+
+    def test_a_symlink_out_of_the_allowed_root_is_refused(self):
+        outside = os.path.dirname(os.path.realpath(tempfile.gettempdir()))
+        link = os.path.join(self.tmp.name, "elsewhere")
+        os.symlink(outside, link)
+        rc, err = self.refused(link)
+        self.assertEqual(rc, 1)
+        self.assertIn("resolves outside", err)
+        self.assertFalse(os.path.lexists(os.path.join(outside, "tty")))
+
+    def test_a_symlink_that_stays_inside_is_followed(self):
+        real = os.path.join(self.tmp.name, "real")
+        os.mkdir(real)
+        link = os.path.join(self.tmp.name, "alias")
+        os.symlink(real, link)
+        proc = start_daemon(link)
+        try:
+            wait_for(lambda: os.path.exists(os.path.join(real, "sock")), what="sock in the real dir")
+        finally:
+            proc.terminate()
+            proc.wait(WAIT)
+            proc.stderr.close()
 
     def test_the_slave_is_the_owners_and_0600(self):
         st = os.stat(self.tty)

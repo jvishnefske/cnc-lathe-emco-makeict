@@ -79,6 +79,20 @@ def confine(user_path, base):
     return resolved
 
 
+def claim_dir(path):
+    """The directory to work in: given, inside the allowed root, and there.
+    Returns it resolved; ValueError says why not."""
+    if not path:
+        raise ValueError("no directory: give --dir or set RUNTIME_DIRECTORY")
+    try:
+        directory = confine(path, allowed_root())
+    except ValueError as e:
+        raise ValueError(f"refused: {e}") from e
+    if not os.path.isdir(directory):
+        raise ValueError(f"no directory ({directory!r}): give --dir or set RUNTIME_DIRECTORY")
+    return directory
+
+
 def peer_uid(conn):
     """The connecting process's uid, from the kernel (SO_PEERCRED)."""
     creds = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
@@ -236,16 +250,10 @@ def main():
     p.add_argument("--allow-uid", type=int, action="append", default=[],
                    help="a uid that may connect (repeatable; default: this process's own)")
     a = p.parse_args()
-    if not a.dir:
-        log("no directory: give --dir or set RUNTIME_DIRECTORY")
-        return 1
     try:
-        directory = confine(a.dir, allowed_root())
+        directory = claim_dir(a.dir)
     except ValueError as e:
-        log(f"refused: {e}")
-        return 1
-    if not os.path.isdir(directory):
-        log(f"no directory ({directory!r}): give --dir or set RUNTIME_DIRECTORY")
+        log(str(e))
         return 1
     link = Link(directory, a.owner, a.allow_uid)
 

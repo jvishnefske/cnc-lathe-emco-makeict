@@ -148,7 +148,7 @@ grep -qx "TUNNEL 127.0.0.1:$port:127.0.0.1:8080" "$work/ssh.log" \
     && ok "through a tunnel to the board's loopback 8080" || fail "no tunnel: $(cat "$work/ssh.log")"
 grep -q . "$work/http.log" && ! grep -qv "^GET /api/state$" "$work/http.log" \
     && ok "check only: GET /api/state and nothing else" || fail "check only sent: $(cat "$work/http.log")"
-grep -q "http://fake\|fake:8080" <<<"$out" && fail "the board is named in a URL: $out" \
+grep -q "//fake\|fake:8080" <<<"$out" && fail "the board is named in a URL: $out" \
     || ok "no URL names the board"
 closed && ok "the tunnel is closed afterwards" || fail "the tunnel is still open"
 

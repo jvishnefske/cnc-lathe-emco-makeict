@@ -36,6 +36,9 @@ import sys
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 
+# safepaths.py is beside this script; `python3 -I` does not put the
+# script's directory on the path, and the tests load this file by its path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from safepaths import confine
 
 # Addresses seen in the recording. The names are WinNC's (its FCode labels say

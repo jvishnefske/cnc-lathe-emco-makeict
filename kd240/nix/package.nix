@@ -34,6 +34,7 @@ let
       ../../firmware/bridge-core/Cargo.toml
       ../../firmware/bridge-core/src
       ../../tools/emco-capture.py
+      ../../tools/safepaths.py
     ];
   };
 in

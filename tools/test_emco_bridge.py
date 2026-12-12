@@ -27,8 +27,11 @@ Regenerate the corpus after a deliberate format change (and bump
     cd firmware/bridge-core && BRIDGE_WRITE_GOLDEN=1 cargo test --test golden
 """
 
+import contextlib
 import importlib.util
+import io
 import os
+import tempfile
 import unittest
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -436,6 +439,90 @@ class TestTheSimulatorProducesADecodableStream(unittest.TestCase):
         self.assertIn(self.module.POLL, raw)
         self.assertNotIn(b"\x01\x00\x00\x00", raw[:8],
                          "the raw port grew a header it must not have")
+
+
+class CaptureFiles(unittest.TestCase):
+    """--replay and --raw name files under the working directory, and
+    nothing else: not '..', not an absolute path elsewhere, not a symlink
+    that leads out."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cwd = os.path.join(self.tmp.name, "cwd")
+        self.outside = os.path.join(self.tmp.name, "outside")
+        os.mkdir(self.cwd)
+        os.mkdir(self.outside)
+        with open(GOLDEN, "rb") as f:
+            self.golden = f.read()
+        for d in (self.cwd, self.outside):
+            with open(os.path.join(d, "capture.bin"), "wb") as f:
+                f.write(self.golden)
+        self.back = os.getcwd()
+        os.chdir(self.cwd)
+
+    def tearDown(self):
+        os.chdir(self.back)
+        self.tmp.cleanup()
+
+    def run_main(self, *argv):
+        """main(argv): its exit status, and what it printed and complained."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                rc = capture.main(list(argv))
+            except SystemExit as e:
+                rc = e.code
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_a_capture_in_the_working_directory_replays(self):
+        rc, out, _ = self.run_main("--replay", "capture.bin")
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(out.splitlines()),
+                         len(capture.Decoder().feed(self.golden)))
+        self.assertGreater(len(out.splitlines()), 0)
+
+    def test_its_absolute_path_replays_too(self):
+        rc, _, _ = self.run_main("--replay", os.path.join(self.cwd, "capture.bin"))
+        self.assertEqual(rc, 0)
+
+    def test_replay_refuses_what_is_outside(self):
+        for path in (os.path.join("..", "outside", "capture.bin"),
+                     os.path.join(self.outside, "capture.bin"),
+                     os.path.join("sub", "..", "..", "outside", "capture.bin")):
+            rc, out, err = self.run_main("--replay", path)
+            self.assertEqual(rc, 2, path)
+            self.assertIn("--replay", err)
+            self.assertIn("must be under the working directory", err)
+            self.assertEqual(out, "", "something was decoded from " + path)
+
+    def test_replay_refuses_a_symlink_that_leads_out(self):
+        os.symlink(os.path.join(self.outside, "capture.bin"), "link.bin")
+        rc, out, err = self.run_main("--replay", "link.bin")
+        self.assertEqual(rc, 2)
+        self.assertIn("resolves outside", err)
+        self.assertEqual(out, "")
+
+    def test_raw_refuses_what_is_outside_and_makes_no_file(self):
+        target = os.path.join(self.outside, "raw.bin")
+        for path in (target, os.path.join("..", "outside", "raw.bin")):
+            rc, out, err = self.run_main("--replay", "capture.bin", "--raw", path)
+            self.assertEqual(rc, 2, path)
+            self.assertIn("--raw", err)
+            self.assertEqual(out, "", "decoding started before --raw was refused")
+            self.assertFalse(os.path.lexists(target))
+
+    def test_raw_refuses_a_symlinked_directory_that_leads_out(self):
+        os.symlink(self.outside, "elsewhere")
+        rc, _, err = self.run_main("--replay", "capture.bin",
+                                   "--raw", os.path.join("elsewhere", "raw.bin"))
+        self.assertEqual(rc, 2)
+        self.assertIn("resolves outside", err)
+        self.assertFalse(os.path.lexists(os.path.join(self.outside, "raw.bin")))
+
+    def test_raw_in_the_working_directory_is_made(self):
+        rc, _, _ = self.run_main("--replay", "capture.bin", "--raw", "raw.bin")
+        self.assertEqual(rc, 0)
+        self.assertTrue(os.path.isfile(os.path.join(self.cwd, "raw.bin")))
 
 
 if __name__ == "__main__":

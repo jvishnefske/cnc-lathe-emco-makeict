@@ -52,8 +52,11 @@ port. Log every session in doc 30 §8, null results included.
 """
 
 import argparse
+import os
 import sys
 import time
+
+from safepaths import confine
 
 # ---------------------------------------------------------------- the format
 #
@@ -420,28 +423,46 @@ def open_port(port, baud):
     return handle
 
 
-def main():
+def capture_arg(parser, flag, path):
+    """confine(path, cwd), reporting a bad --raw or --replay through argparse."""
+    try:
+        return confine(path, os.getcwd())
+    except ValueError as e:
+        parser.error("%s: %s (it must be under the working directory)"
+                     % (flag, e))
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Decode the RS-485 bridge's framed record port.",
         epilog="Log every session in docs/30-serial-protocol.md §8, including "
                "null results.")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--port", help="the bridge's SECOND CDC port, e.g. /dev/ttyACM1")
-    source.add_argument("--replay", help="decode a file written by --raw")
+    source.add_argument("--replay", help="decode a file written by --raw "
+                                         "(under the working directory)")
     parser.add_argument("--baud", type=int, default=115200,
                         help="nominal; a CDC endpoint ignores it (default 115200)")
-    parser.add_argument("--raw", help="also write every byte received, verbatim")
+    parser.add_argument("--raw", help="also write every byte received, verbatim "
+                                      "(under the working directory)")
     parser.add_argument("--seconds", type=float, default=0.0,
                         help="stop after this long (default: until Ctrl-C)")
     parser.add_argument("--relative", action="store_true",
                         help="print times from the first record rather than "
                              "from the bridge's power-up")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    # Capture files are read and written under the working directory only:
+    # not through '..', an absolute path elsewhere or a symlink out of it.
+    # Refused here, before a port is opened or a file is made.
+    if args.raw:
+        args.raw = capture_arg(parser, "--raw", args.raw)
+    if args.replay:
+        args.replay = capture_arg(parser, "--replay", args.replay)
 
     decoder = Decoder()
     records = []
     first = None
-    raw = open(args.raw, "wb") if args.raw else None
+    raw = open(confine(args.raw, os.getcwd()), "wb") if args.raw else None
 
     def show(new):
         nonlocal first
@@ -453,7 +474,7 @@ def main():
 
     try:
         if args.replay:
-            with open(args.replay, "rb") as handle:
+            with open(confine(args.replay, os.getcwd()), "rb") as handle:
                 show(decoder.feed(handle.read()))
         else:
             handle = open_port(args.port, args.baud)

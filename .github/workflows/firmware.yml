@@ -23,6 +23,7 @@ on:
       - "tools/virtual-bridge.py"
       - "tools/test_emco_bridge.py"
       - "tools/image-size.py"
+      - "tools/safepaths.py"
       - ".github/workflows/firmware.yml"
   pull_request:
     paths:

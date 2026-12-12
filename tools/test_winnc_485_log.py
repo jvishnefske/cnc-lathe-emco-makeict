@@ -9,8 +9,12 @@ except that its non-ASCII placeholder characters are dots. Set WINNC_485_LOG to
 a copy of the whole file to also check the invariants doc 31 states about it.
 """
 
+import contextlib
 import importlib.util
+import io
+import json
 import os
+import tempfile
 import unittest
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -122,6 +126,62 @@ class Table(unittest.TestCase):
         d = log.parse(EXCERPT)[1].to_json()
         self.assertEqual(d["payload"], "0d61")
         self.assertEqual(d["code"], 50)
+
+
+class CommandLine(unittest.TestCase):
+    """The recording is read from under the working directory, and from
+    nowhere else: not '..', not an absolute path elsewhere, not a symlink
+    that leads out."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cwd = os.path.join(self.tmp.name, "cwd")
+        self.outside = os.path.join(self.tmp.name, "outside")
+        os.mkdir(self.cwd)
+        os.mkdir(self.outside)
+        for d in (self.cwd, self.outside):
+            with open(os.path.join(d, "485tr.txt"), "w", encoding="latin-1") as f:
+                f.write(EXCERPT)
+        self.back = os.getcwd()
+        os.chdir(self.cwd)
+
+    def tearDown(self):
+        os.chdir(self.back)
+        self.tmp.cleanup()
+
+    def run_main(self, *argv):
+        """main(argv): its exit status, and what it printed and complained."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                rc = log.main(list(argv))
+            except SystemExit as e:
+                rc = e.code
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_a_recording_in_the_working_directory_is_read(self):
+        rc, out, _ = self.run_main("485tr.txt")
+        self.assertEqual(rc, 0)
+        self.assertIn("7 messages: 4 out, 3 in", out)
+        rc, out, _ = self.run_main(os.path.join(self.cwd, "485tr.txt"), "--json")
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(json.loads(out)), 7)
+
+    def test_a_recording_outside_it_is_refused(self):
+        for path in (os.path.join("..", "outside", "485tr.txt"),
+                     os.path.join(self.outside, "485tr.txt"),
+                     os.path.join("sub", "..", "..", "outside", "485tr.txt")):
+            rc, out, err = self.run_main(path)
+            self.assertEqual(rc, 2, path)
+            self.assertIn("must be under the working directory", err)
+            self.assertEqual(out, "", "something was read from " + path)
+
+    def test_a_symlink_that_leads_out_is_refused(self):
+        os.symlink(os.path.join(self.outside, "485tr.txt"), "link.txt")
+        rc, out, err = self.run_main("link.txt", "--dump")
+        self.assertEqual(rc, 2)
+        self.assertIn("resolves outside", err)
+        self.assertEqual(out, "")
 
 
 @unittest.skipUnless(os.environ.get("WINNC_485_LOG"), "set WINNC_485_LOG to the full 485tr-1.txt")

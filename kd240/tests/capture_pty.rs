@@ -61,12 +61,15 @@ fn a_pty_capture_is_listen_only_and_decodes_with_the_bridge_tools() {
         "records are zero-terminated COBS frames"
     );
 
+    // The decoder reads a capture from under its working directory only,
+    // so it runs in the capture directory and is given the file's name.
     let tool = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tools/emco-capture.py");
     let Ok(out) = std::process::Command::new("python3")
         .arg("-I")
         .arg(&tool)
         .arg("--replay")
-        .arg(&file)
+        .arg(&list[0].0)
+        .current_dir(&dir)
         .output()
     else {
         eprintln!("python3 not found; skipped the decoder half");

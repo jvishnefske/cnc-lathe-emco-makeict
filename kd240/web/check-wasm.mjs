@@ -2,17 +2,29 @@
 // build.sh refuses a bundle that cannot start. It does not draw anything:
 // with no document the screen's start() ends in its error path.
 //
-//   node kd240/web/check-wasm.mjs kd240/web/dist
+//   node kd240/web/check-wasm.mjs [dist | dist.tmp]
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { dirname, resolve, sep } from "node:path";
+import { dirname, resolve } from "node:path";
 
-// The bundle is a build output next to this script (dist, dist.tmp); a
-// directory that resolves anywhere else is refused.
+// The bundle is one of build.sh's two outputs, next to this script. The
+// argument only says which: no path is taken from the command line, so
+// nothing outside those two directories can be read or imported.
 const here = dirname(fileURLToPath(import.meta.url));
-const dir = resolve(process.argv[2] ?? "dist");
-if (!dir.startsWith(here + sep)) {
-  console.error(`check-wasm: ${dir}: not inside ${here}`);
+function bundleDir(name) {
+  switch (name) {
+    case undefined:
+    case "dist":
+      return resolve(here, "dist");
+    case "dist.tmp":
+      return resolve(here, "dist.tmp");
+    default:
+      return null;
+  }
+}
+const dir = bundleDir(process.argv[2]);
+if (dir === null) {
+  console.error("check-wasm: the bundle is dist or dist.tmp (kd240/web/build.sh), not a path");
   process.exit(2);
 }
 const bytes = readFileSync(resolve(dir, "emco_egui_bg.wasm"));

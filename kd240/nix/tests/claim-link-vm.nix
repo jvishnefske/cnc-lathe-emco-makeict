@@ -86,7 +86,11 @@ pkgs.testers.runNixOSTest {
         machine.fail(f"journalctl -u {node} | grep -q 'NO CLAIM LINK'")
 
         # Who owns what.
-        machine.succeed(f"test \"$(stat -c '%U %a' {d})\" = 'root 755'")
+        # The dir is root's, its group the node's (it passes through to its
+        # tty), and nobody else can look in.
+        machine.succeed(f"test \"$(stat -c '%U %G %a' {d})\" = 'root {owner[which]} 750'")
+        machine.fail(as_user("alice", f"${pkgs.coreutils}/bin/ls {d}"))
+        machine.succeed(as_user(owner[which], f"${pkgs.coreutils}/bin/test -r {d}/tty -a -w {d}/tty"))
         machine.succeed(f"test \"$(stat -c '%U %a %F' {d}/sock)\" = 'root 600 socket'")
         machine.succeed(f"test \"$(stat -L -c '%U %a' {d}/tty)\" = '{owner[which]} 600'")
         # The node's process (in its own namespace) has the slave open.
@@ -96,15 +100,17 @@ pkgs.testers.runNixOSTest {
         out = machine.succeed(ask(f"{d}/sock"))
         assert "unclaimed" in out, out
 
-        # The node's uid and another user cannot connect: the kernel says no.
-        for user in ("mw-posix-node", "alice"):
+        # Either node's uid and another user cannot connect: the kernel says
+        # no (the socket's mode; for all but this node, the dir's as well).
+        for user in ("mw-posix-node", "mw-posix-node-process", "alice"):
             out = machine.succeed(as_user(user, ask(f"{d}/sock") + " 2>&1; true"))
             assert "Permission denied" in out and "unclaimed" not in out, (user, out)
-        # Even with the socket opened to everyone, the daemon refuses them.
+        # Even with the socket opened to everyone, the daemon refuses the
+        # one uid besides root that can reach it through the dir: its node's.
         machine.succeed(f"chmod 0666 {d}/sock")
-        out = machine.succeed(as_user("mw-posix-node", ask(f"{d}/sock") + " 2>&1; true"))
+        out = machine.succeed(as_user(owner[which], ask(f"{d}/sock") + " 2>&1; true"))
         assert "unclaimed" not in out and "Permission denied" not in out, out
-        uid = machine.succeed("id -u mw-posix-node").strip()
+        uid = machine.succeed(f"id -u {owner[which]}").strip()
         machine.wait_until_succeeds(
             f"journalctl -u emco-mesh-claim-link-{which} | grep -q 'refused a peer with uid {uid}'",
             timeout=60,

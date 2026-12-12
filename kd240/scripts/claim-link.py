@@ -1,8 +1,9 @@
 """claim-link: a node's local serial link on the KD240, as a PTY that is always drained.
 
 One per node, as root, in a unit of its own (emco-mesh-claim-link-<node>,
-kd240/nix/mesh.nix, claimLink). In DIR (/run/emco-mesh-claim-<node>, root
-0755):
+kd240/nix/mesh.nix, claimLink). In DIR (/run/emco-mesh-claim-<node>: root's,
+0750, its group the node's, so the node passes through it and nobody else
+looks in):
 
   tty   a symlink to the slave of a PTY this process owns: the node's
         MW_POSIX_NODE_LOCAL_SERIAL. The slave is handed to the node's user
@@ -28,6 +29,12 @@ node writes is read and dropped, and a slow client is dropped rather than
 let the PTY fill. The slave is held open here, raw, so the master never
 sees EIO when the node closes it.
 
+DIR is where this process, as root, changes modes, makes a link and removes
+names, so it is confined: root works under /run only (the unit's
+RuntimeDirectory), anyone else (the tests, a trial run) under the temporary
+directory only. A DIR that resolves anywhere else, through '..', an absolute
+path or a symlink, is refused before anything is touched.
+
 No dependencies beyond Python's standard library:
   python3 -I claim-link.py --dir DIR [--owner USER] [--allow-uid UID]...
 """
@@ -42,6 +49,7 @@ import select
 import signal
 import socket
 import sys
+import tempfile
 import tty
 
 # What may wait for a slow client, or for the node, before it is dropped.
@@ -53,6 +61,24 @@ def log(msg):
     print(f"claim-link: {msg}", file=sys.stderr, flush=True)
 
 
+def allowed_root():
+    """The only tree a claim link's directory may be in: /run for root, the
+    temporary directory for anyone else."""
+    return "/run" if os.geteuid() == 0 else tempfile.gettempdir()
+
+
+def confine(user_path, base):
+    """Resolve user_path against the directory base and refuse anything
+    that escapes it (through '..', an absolute path or a symlink). Returns
+    the resolved path; raises ValueError otherwise."""
+    root = os.path.realpath(base)
+    prefix = root if root.endswith(os.sep) else root + os.sep
+    resolved = os.path.realpath(os.path.join(root, user_path))
+    if not resolved.startswith(prefix):
+        raise ValueError(f"{user_path} resolves outside {root}")
+    return resolved
+
+
 def peer_uid(conn):
     """The connecting process's uid, from the kernel (SO_PEERCRED)."""
     creds = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
@@ -62,16 +88,23 @@ def peer_uid(conn):
 
 class Link:
     def __init__(self, directory, owner=None, allow=None):
-        self.dir = directory
+        self.dir = confine(directory, allowed_root())
         self.allow = set(allow) if allow else {os.geteuid()}
-        os.chmod(self.dir, 0o755)
+        pw = pwd.getpwnam(owner) if owner is not None else None
+        # The directory stays this process's. The node only passes through
+        # it to its tty, so its group gets search and read and nobody else
+        # gets anything; with no owner it is this process's alone.
+        if pw is not None:
+            os.chown(self.dir, -1, pw.pw_gid)
+            os.chmod(self.dir, 0o750)
+        else:
+            os.chmod(self.dir, 0o700)
         self.master, self.slave = pty.openpty()
         tty.setraw(self.slave)
         # Mode first: once the slave is the node's, changing it would need
         # CAP_FOWNER, which the unit does not have (CAP_CHOWN only).
         os.fchmod(self.slave, 0o600)
-        if owner is not None:
-            pw = pwd.getpwnam(owner)
+        if pw is not None:
             os.fchown(self.slave, pw.pw_uid, pw.pw_gid)
         os.set_blocking(self.master, False)
         self.tty_path = os.path.join(self.dir, "tty")
@@ -203,8 +236,15 @@ def main():
     p.add_argument("--allow-uid", type=int, action="append", default=[],
                    help="a uid that may connect (repeatable; default: this process's own)")
     a = p.parse_args()
-    directory = a.dir
-    if not directory or not os.path.isdir(directory):
+    if not a.dir:
+        log("no directory: give --dir or set RUNTIME_DIRECTORY")
+        return 1
+    try:
+        directory = confine(a.dir, allowed_root())
+    except ValueError as e:
+        log(f"refused: {e}")
+        return 1
+    if not os.path.isdir(directory):
         log(f"no directory ({directory!r}): give --dir or set RUNTIME_DIRECTORY")
         return 1
     link = Link(directory, a.owner, a.allow_uid)

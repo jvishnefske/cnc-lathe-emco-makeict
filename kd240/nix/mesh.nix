@@ -243,7 +243,9 @@ let
     serviceConfig = {
       ExecStart = "${pkgs.python3}/bin/python3 -I ${../scripts/claim-link.py} --dir /run/${claimDir which} --owner ${user} --allow-uid 0";
       RuntimeDirectory = claimDir which;
-      RuntimeDirectoryMode = "0755";
+      # root's, and closed to others from the start; claim-link.py gives its
+      # group to the node's (CAP_CHOWN), which only passes through it.
+      RuntimeDirectoryMode = "0750";
       Restart = "always";
       RestartSec = "2s";
       CapabilityBoundingSet = "CAP_CHOWN";

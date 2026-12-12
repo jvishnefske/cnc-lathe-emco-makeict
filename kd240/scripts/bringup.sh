@@ -99,10 +99,13 @@ if [ -n "$key" ] && [ -n "$pkcs11" ]; then
     echo "--key and --pkcs11: give one" >&2; exit 2
 fi
 # --tunnel-port ends up in ssh -L and in a URL: a port number, nothing else.
-case "$tunnel_port" in
-    "" | *[!0-9]*) echo "--tunnel-port takes a port number 1-65535: '$tunnel_port'" >&2; exit 2 ;;
-esac
-if [ "${#tunnel_port}" -gt 5 ] || [ "$((10#$tunnel_port))" -lt 1 ] || [ "$((10#$tunnel_port))" -gt 65535 ]; then
+valid_port() {
+    case "$1" in
+        "" | *[!0-9]* | ??????*) return 1 ;;
+        *) [ "$((10#$1))" -ge 1 ] && [ "$((10#$1))" -le 65535 ] ;;
+    esac
+}
+if ! valid_port "$tunnel_port"; then
     echo "--tunnel-port takes a port number 1-65535: '$tunnel_port'" >&2; exit 2
 fi
 # --host and --user go to ssh and scp: a name, never an option or a shell word.

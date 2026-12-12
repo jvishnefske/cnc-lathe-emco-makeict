@@ -56,6 +56,10 @@ import os
 import sys
 import time
 
+# safepaths.py is beside this script. Under `python3 -I` (kd240's capture
+# test runs it that way) the script's directory is not on the path, and
+# virtual-bridge.py loads this file by its path, so it is named here.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from safepaths import confine
 
 # ---------------------------------------------------------------- the format

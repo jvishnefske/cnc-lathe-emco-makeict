@@ -476,52 +476,52 @@ class CaptureFiles(unittest.TestCase):
 
     def test_a_capture_in_the_working_directory_replays(self):
         rc, out, _ = self.run_main("--replay", "capture.bin")
-        self.assertEqual(rc, 0)
-        self.assertEqual(len(out.splitlines()),
-                         len(capture.Decoder().feed(self.golden)))
+        self.assertEqual(0, rc)
+        self.assertEqual(len(capture.Decoder().feed(self.golden)),
+                         len(out.splitlines()))
         self.assertGreater(len(out.splitlines()), 0)
 
     def test_its_absolute_path_replays_too(self):
         rc, _, _ = self.run_main("--replay", os.path.join(self.cwd, "capture.bin"))
-        self.assertEqual(rc, 0)
+        self.assertEqual(0, rc)
 
     def test_replay_refuses_what_is_outside(self):
         for path in (os.path.join("..", "outside", "capture.bin"),
                      os.path.join(self.outside, "capture.bin"),
                      os.path.join("sub", "..", "..", "outside", "capture.bin")):
             rc, out, err = self.run_main("--replay", path)
-            self.assertEqual(rc, 2, path)
+            self.assertEqual(2, rc, path)
             self.assertIn("--replay", err)
             self.assertIn("must be under the working directory", err)
-            self.assertEqual(out, "", "something was decoded from " + path)
+            self.assertEqual("", out, "something was decoded from " + path)
 
     def test_replay_refuses_a_symlink_that_leads_out(self):
         os.symlink(os.path.join(self.outside, "capture.bin"), "link.bin")
         rc, out, err = self.run_main("--replay", "link.bin")
-        self.assertEqual(rc, 2)
+        self.assertEqual(2, rc)
         self.assertIn("resolves outside", err)
-        self.assertEqual(out, "")
+        self.assertEqual("", out)
 
     def test_raw_refuses_what_is_outside_and_makes_no_file(self):
         target = os.path.join(self.outside, "raw.bin")
         for path in (target, os.path.join("..", "outside", "raw.bin")):
             rc, out, err = self.run_main("--replay", "capture.bin", "--raw", path)
-            self.assertEqual(rc, 2, path)
+            self.assertEqual(2, rc, path)
             self.assertIn("--raw", err)
-            self.assertEqual(out, "", "decoding started before --raw was refused")
+            self.assertEqual("", out, "decoding started before --raw was refused")
             self.assertFalse(os.path.lexists(target))
 
     def test_raw_refuses_a_symlinked_directory_that_leads_out(self):
         os.symlink(self.outside, "elsewhere")
         rc, _, err = self.run_main("--replay", "capture.bin",
                                    "--raw", os.path.join("elsewhere", "raw.bin"))
-        self.assertEqual(rc, 2)
+        self.assertEqual(2, rc)
         self.assertIn("resolves outside", err)
         self.assertFalse(os.path.lexists(os.path.join(self.outside, "raw.bin")))
 
     def test_raw_in_the_working_directory_is_made(self):
         rc, _, _ = self.run_main("--replay", "capture.bin", "--raw", "raw.bin")
-        self.assertEqual(rc, 0)
+        self.assertEqual(0, rc)
         self.assertTrue(os.path.isfile(os.path.join(self.cwd, "raw.bin")))
 
 

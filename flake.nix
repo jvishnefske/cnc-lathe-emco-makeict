@@ -221,10 +221,11 @@
             pkgs = nixpkgs-linuxcnc.legacyPackages.${system};
             inherit (kd240Mesh) posixNodeModule;
           };
-          # bringup.sh's argument and board-input handling, against a
-          # stand-in ssh and scp (kd240/nix/tests/bringup-smoke.sh).
+          # bringup.sh's argument and board-input handling, and step 5
+          # through its SSH tunnel, against a stand-in ssh and scp and a
+          # stand-in lathe service (kd240/nix/tests/bringup-smoke.sh).
           kd240-bringup = pkgs.runCommand "kd240-bringup"
-            { nativeBuildInputs = [ pkgs.openssl pkgs.shellcheck pkgs.iproute2 ]; } ''
+            { nativeBuildInputs = [ pkgs.openssl pkgs.shellcheck pkgs.iproute2 pkgs.curl pkgs.python3 ]; } ''
             cp ${./kd240/scripts/bringup.sh} bringup.sh
             cp ${./kd240/nix/tests/bringup-smoke.sh} bringup-smoke.sh
             cp ${./kd240/scripts/emco-mesh-enroll} emco-mesh-enroll

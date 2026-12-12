@@ -16,7 +16,7 @@ kd240/scripts/bringup.sh --host 192.168.1.134  # no mDNS resolver here
 Options: `--host` (default `kd240.local`), `--user` (default `admin`),
 `--device /dev/sdX` (step 1 writes the card), `--key FILE` or
 `--pkcs11 LABEL` (the mwctl key that claims the nodes in step 2 and signs
-in step 3), `--tunnel-port` (step 3, default 17447), `--cyclictest-s N`
+in step 3), `--tunnel-port` (steps 3 to 5, default 17447), `--cyclictest-s N`
 and `--no-load` (step 6), `--cert FILE --ca FILE` (step 8).
 
 Each step ends as **pass**, **FAIL**, or **blocked (gap)**. A gap is
@@ -276,7 +276,15 @@ MDI, touch-off, single block and dry run are refused with an alarm
   sends `POST /api/command {"kind":"home"}` with the board's token
   (`/var/lib/emco-kd240/token`) and waits up to 60 s for
   `session.dro.homed`.
+* **Through SSH.** The lathe service speaks plain HTTP. The script never
+  asks it over the LAN: steps 4 and 5 open an SSH tunnel to the board's
+  own loopback (`ssh -N -L 127.0.0.1:17447:127.0.0.1:8080`, the port is
+  `--tunnel-port`), so the state it reads and the token it sends stay
+  inside SSH. With no tunnel the step fails; nothing is sent.
 * **By hand:** load a program in the UI, then Run, Hold, Resume, Abort.
+  The same tunnel keeps the token off the LAN there too:
+  `ssh -N -L 8080:127.0.0.1:8080 admin@kd240.local`, then the UI is on
+  port 8080 of the laptop's own loopback.
 * This test has not run on the board yet. It needs W4a (step 3) first.
 
 ## 6. cyclictest

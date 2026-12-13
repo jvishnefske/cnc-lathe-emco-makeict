@@ -64,6 +64,9 @@ CRATES=(
     "cnc/sim|--all-targets"
     "firmware/rs485-bridge|"
     "firmware/rs485-bridge|--no-default-features --features board-f407-discovery"
+    # Its own workspace on nightly (fuzz/rust-toolchain.toml); the fuzz
+    # targets build without the fuzzer for clippy.
+    "fuzz|--all-targets"
 )
 
 # A crate nobody listed is a crate nobody lints, and it would go unnoticed for

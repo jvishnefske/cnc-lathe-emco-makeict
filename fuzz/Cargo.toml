@@ -1,0 +1,72 @@
+# Fuzz targets for the repository's parsers and wire decoders (README.md
+# here). A workspace of its own, on nightly (rust-toolchain.toml), so that
+# neither cargo-fuzz nor its lock file reaches any of the crates it tests.
+[package]
+name = "emco-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+serde_json = "1"
+emco-sender-core = { path = "../sender/core" }
+emco-bridge-core = { path = "../firmware/bridge-core" }
+cnc-model = { path = "../cnc/model" }
+emco-rules = { path = "../kd240/web/rules" }
+emco-fleet-proto = { path = "../kd240/fleet/proto" }
+
+[workspace]
+
+[[bin]]
+name = "sender_gcode"
+path = "fuzz_targets/sender_gcode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sender_dialect"
+path = "fuzz_targets/sender_dialect.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bridge_cobs"
+path = "fuzz_targets/bridge_cobs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bridge_capture"
+path = "fuzz_targets/bridge_capture.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "model_wire"
+path = "fuzz_targets/model_wire.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rules_preflight"
+path = "fuzz_targets/rules_preflight.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fleet_proto"
+path = "fuzz_targets/fleet_proto.rs"
+test = false
+doc = false
+bench = false

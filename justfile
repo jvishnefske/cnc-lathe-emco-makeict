@@ -45,3 +45,19 @@ check *parts:
 [no-exit-message]
 deploy link *args:
     @MWCTL='{{mwctl}}' tools/mw-deploy.sh "$@"
+
+# Needs nightly and cargo-fuzz (fuzz/README.md); fuzz/ is its own Cargo
+# workspace, so cargo-fuzz is pointed at it with --fuzz-dir.
+[doc("Fuzz every target for FUZZ_SECONDS each (default 60): just fuzz [target]...")]
+fuzz *targets:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd fuzz
+    secs="${FUZZ_SECONDS:-60}"
+    targets=("$@")
+    if [ ${#targets[@]} -eq 0 ]; then mapfile -t targets < <(cargo fuzz list --fuzz-dir .); fi
+    for t in "${targets[@]}"; do
+        args=(-max_total_time="$secs")
+        if [ -f "$t.dict" ]; then args+=(-dict="$t.dict"); fi
+        cargo fuzz run --fuzz-dir . "$t" -- "${args[@]}"
+    done

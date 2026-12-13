@@ -218,7 +218,9 @@ impl Record {
     /// `out` must be at least [`MAX_PAYLOAD`] long; anything shorter is a
     /// programming error and is reported as a zero-length record rather than
     /// as a panic, because this runs in an interrupt-adjacent path on a device
-    /// nobody can attach a debugger to.
+    /// nobody can attach a debugger to. The fields are public, so a record
+    /// whose `len` or `text_len` does not fit its array (or an RX/TX record
+    /// with no bytes, which has nothing to say) is reported the same way.
     pub fn encode(&self, out: &mut [u8]) -> usize {
         if out.len() < MAX_PAYLOAD {
             return 0;
@@ -228,7 +230,10 @@ impl Record {
         match self.kind {
             kind::RX | kind::TX => {
                 out[5] = self.flags;
-                let n = self.len as usize;
+                let n = usize::from(self.len);
+                if n == 0 || n > MAX_BYTES {
+                    return 0;
+                }
                 out[6] = self.len;
                 out[7..7 + n].copy_from_slice(&self.data[..n]);
                 let mut at = 7 + n;
@@ -244,12 +249,15 @@ impl Record {
                 10
             }
             kind::STATUS => {
+                let n = usize::from(self.text_len);
+                if n > STATUS_TEXT {
+                    return 0;
+                }
                 out[5] = self.flags;
                 out[6..10].copy_from_slice(&self.counters.rx_bytes.to_le_bytes());
                 out[10..14].copy_from_slice(&self.counters.tx_bytes.to_le_bytes());
                 out[14..18].copy_from_slice(&self.counters.dropped_bytes.to_le_bytes());
                 out[18..22].copy_from_slice(&self.counters.error_bytes.to_le_bytes());
-                let n = self.text_len as usize;
                 out[22..22 + n].copy_from_slice(&self.text[..n]);
                 22 + n
             }
@@ -269,5 +277,37 @@ impl Record {
         let encoded = crate::cobs::encode(&payload[..n], out);
         out[encoded] = 0;
         encoded + 1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_whose_lengths_do_not_fit_encode_to_nothing() {
+        let mut out = [0u8; MAX_PAYLOAD];
+        // `Record::empty(kind::RX)` used to panic slicing `gaps[1..0]`.
+        assert_eq!(Record::empty(kind::RX).encode(&mut out), 0);
+        assert_eq!(
+            Record::empty(kind::TX).encode_frame(&mut [0u8; MAX_FRAME]),
+            0
+        );
+        let mut long = Record::empty(kind::TX);
+        long.len = MAX_BYTES as u8 + 1;
+        assert_eq!(long.encode(&mut out), 0);
+        let mut status = Record::status(0, 0, &Counters::new(), "ok");
+        status.text_len = STATUS_TEXT as u8 + 1;
+        assert_eq!(status.encode(&mut out), 0);
+    }
+
+    #[test]
+    fn a_one_byte_record_has_no_gaps() {
+        let mut out = [0u8; MAX_PAYLOAD];
+        let mut one = Record::empty(kind::RX);
+        one.len = 1;
+        one.data[0] = 0x42;
+        assert_eq!(one.encode(&mut out), 8);
+        assert_eq!(out[6..8], [1, 0x42]);
     }
 }

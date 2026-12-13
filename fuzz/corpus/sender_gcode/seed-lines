@@ -1,0 +1,4 @@
+/N10 G0 X10 Z2 (comment) ; tail
+G1 Z-5 F0.1
+G2 X12 Z-6 I1 K0
+M30

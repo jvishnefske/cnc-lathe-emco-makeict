@@ -1,0 +1,6 @@
+# cargo-fuzz needs nightly (-Zsanitizer); every other workspace keeps its own toolchain.
+[toolchain]
+channel = "nightly"
+profile = "minimal"
+# .githooks/pre-commit runs clippy here like in every other crate.
+components = ["clippy"]

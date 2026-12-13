@@ -175,11 +175,7 @@ impl ProcState {
     /// Encodes it (a longer message is cut at [`MAX_MESSAGE`] bytes, on a
     /// character boundary).
     pub fn encode(&self) -> Vec<u8> {
-        let mut end = self.message.len().min(MAX_MESSAGE);
-        while !self.message.is_char_boundary(end) {
-            end -= 1;
-        }
-        let msg = &self.message.as_bytes()[..end];
+        let msg = truncate_message(&self.message).as_bytes();
         let mut b = vec![self.run as u8];
         b.extend_from_slice(&self.program.to_le_bytes());
         b.extend_from_slice(&self.op.to_le_bytes());
@@ -235,11 +231,23 @@ impl ProcState {
             program: u32::from_le_bytes([p0, p1, p2, p3]),
             op: u16::from_le_bytes([a0, a1]),
             ops: u16::from_le_bytes([o0, o1]),
-            message: String::from_utf8_lossy(msg).into_owned(),
+            // Invalid UTF-8 becomes U+FFFD (three bytes for one), so the
+            // text is cut again to keep the MAX_MESSAGE bound.
+            message: String::from(truncate_message(&String::from_utf8_lossy(msg))),
             unit,
             stored,
         })
     }
+}
+
+/// The longest prefix of `message` that fits [`MAX_MESSAGE`] bytes and
+/// ends on a character boundary.
+fn truncate_message(message: &str) -> &str {
+    let mut end = message.len().min(MAX_MESSAGE);
+    while !message.is_char_boundary(end) {
+        end -= 1;
+    }
+    &message[..end]
 }
 
 /// A node id as 16 lowercase hex digits.
@@ -353,6 +361,18 @@ mod tests {
         };
         let back = ProcState::decode(&s.encode()).unwrap();
         assert!(back.message.len() <= MAX_MESSAGE && back.message.ends_with('é'));
+        // 200 bytes that are not UTF-8 decode to U+FFFD each: still at most
+        // MAX_MESSAGE bytes, and the decoded state round-trips.
+        let mut bad = vec![RunState::Failed as u8, 0, 0, 0, 0, 0, 0, 0, 0, 200];
+        bad.extend_from_slice(&[0xff; 200]);
+        bad.extend_from_slice(&[0, 0]);
+        let back = ProcState::decode(&bad).unwrap();
+        assert!(back.message.len() <= MAX_MESSAGE);
+        assert!(back
+            .message
+            .chars()
+            .all(|c| c == char::REPLACEMENT_CHARACTER));
+        assert_eq!(ProcState::decode(&back.encode()), Some(back));
         let z = |tail: &[u8]| [&[0u8; 10][..], tail].concat();
         assert!(ProcState::decode(&z(&[0, 0])).is_some());
         assert_eq!(

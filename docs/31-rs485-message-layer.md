@@ -4,6 +4,8 @@
 this machine's bus.** It's a companion to [doc 30](30-serial-protocol.md),
 which owns the discovery ladder and the findings log; §6 below is a findings-log
 entry drafted for doc 30 §8, and §4 lists the corrections doc 30 needs.
+[Doc 32](32-rs485-payloads.md) reads the payloads of the motion, spindle and
+synchronisation messages in the same log.
 
 ## 1. The artefact
 

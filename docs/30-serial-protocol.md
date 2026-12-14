@@ -17,6 +17,9 @@ Related documents:
 - [`docs/20-control-architecture.md`](20-control-architecture.md) — what is inside the red box
 - [`docs/60-retrofit-design.md`](60-retrofit-design.md) — the escape hatch this page may end up
   pointing at
+- [`docs/31-rs485-message-layer.md`](31-rs485-message-layer.md) and
+  [`docs/32-rs485-payloads.md`](32-rs485-payloads.md) — the message layer and payloads
+  read from WinNC's own RS-485 log of a PC Mill 50
 - [`docs/70-simulator.md`](70-simulator.md) — the LinuxCNC training simulator
 - [`sender/INTERFACE.md`](../sender/INTERFACE.md) — the sender's software contract (`Dialect`
   trait, `MachineProfile`); see §6 for what this evidence means for it

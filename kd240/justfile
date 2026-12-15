@@ -41,13 +41,15 @@ flash device: image
     nix shell nixpkgs#zstd -c zstd -dc "$img" | sudo dd of="$dev" bs=4M status=progress conv=fsync
     echo "done: put the card in the KD240 and power it; it answers as kd240.local"
 
+# --no-reexec: nixos-rebuild otherwise re-runs itself as the board's (aarch64)
+# build, under qemu here, which made the closure copy take hours.
 # Build the new system here and switch the board to it now.
 deploy target=host:
-    nix run nixpkgs#nixos-rebuild -- switch --flake {{system}} --target-host {{target}} --sudo
+    nix run nixpkgs#nixos-rebuild -- switch --no-reexec --flake {{system}} --target-host {{target}} --sudo
 
 # Build and install the new system, but only boot it at the next reboot.
 build-only target=host:
-    nix run nixpkgs#nixos-rebuild -- boot --flake {{system}} --target-host {{target}} --sudo
+    nix run nixpkgs#nixos-rebuild -- boot --no-reexec --flake {{system}} --target-host {{target}} --sudo
 
 # The service's bearer token (made on the board at first start).
 token target=host:
@@ -70,3 +72,11 @@ bump-middleware:
 bundle:
     nix build ..#kd240-bundle -L -o result-bundle
     @cat result-bundle/bundle.json
+
+# The lathe builds the bundle; middleware's fw-build update k240 writes it
+# (its scripts/kria-update.py: a plan first, then the write, with read-back).
+# middleware is the checkout of github.com/jvishnefske/middleware (default ../../middleware).
+# Load this bundle onto a KD240 A/B card on a USB reader, after provisioning.
+update device middleware="../../middleware":
+    just bundle
+    KRIA_BUNDLE="$(readlink -f result-bundle)" just --justfile {{middleware}}/justfile --working-directory {{middleware}} fw-build update k240 {{device}}

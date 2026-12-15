@@ -3,7 +3,7 @@
 # committed one, and the fleet agent (kd240/fleet) writing the inactive slot.
 # Imported on top of configuration.nix by `nixosConfigurations.kd240-ab`.
 #
-# NOT YET BOOTED ON A BOARD. The pieces the board side depends on are tested
+# NOT YET BOOTED ON A BOARD (this layout: one squashfs per slot, read by U-Boot). The pieces the board side depends on are tested
 # on the host (the boot-state format in kd240/fleet/proto/src/bootstate.rs,
 # the agent against a fake card in kd240/fleet/agent/tests/end_to_end.rs);
 # the U-Boot script below and the initrd's store mount are not. The first
@@ -99,23 +99,54 @@ let
         fi
       fi
     fi
-    echo "KD240: booting slot ''${ab_boot} from ''${devtype} ''${devnum}:1"
-    load ''${devtype} ''${devnum}:1 ''${scriptaddr} /''${ab_boot}/cmdline && env import -t ''${scriptaddr} ''${filesize}
-    setenv bootargs "''${bootargs} emco.slot=''${ab_boot}"
-    load ''${devtype} ''${devnum}:1 ''${kernel_addr_r} /''${ab_boot}/Image
-    load ''${devtype} ''${devnum}:1 ''${fdt_addr_r} /''${ab_boot}/dtb
-    load ''${devtype} ''${devnum}:1 ''${ramdisk_addr_r} /''${ab_boot}/initrd
+    # A slot is one squashfs: the release's store, and under /boot the
+    # kernel, initrd, device tree and command line it boots with. So what
+    # mwctl writes into a slot (sys/os) is everything the release needs,
+    # and this FAT partition holds only this script. A trial slot that
+    # cannot be read (never written, or torn) falls back to the committed
+    # one at once instead of stopping at the prompt.
+    setenv ab_cmdline_addr 0x20100000
+    setenv ab_load 'if test ''${ab_boot} = b; then setenv ab_part 3; else setenv ab_part 2; fi; sqfsload ''${devtype} ''${devnum}:''${ab_part} ''${ab_cmdline_addr} /boot/cmdline && env import -t ''${ab_cmdline_addr} ''${filesize} && sqfsload ''${devtype} ''${devnum}:''${ab_part} ''${kernel_addr_r} /boot/Image && sqfsload ''${devtype} ''${devnum}:''${ab_part} ''${fdt_addr_r} /boot/dtb && sqfsload ''${devtype} ''${devnum}:''${ab_part} ''${ramdisk_addr_r} /boot/initrd'
+    echo "KD240: booting slot ''${ab_boot} from ''${devtype} ''${devnum}"
+    if run ab_load; then
+      echo "KD240: slot ''${ab_boot} loaded"
+    else
+      echo "KD240: slot ''${ab_boot} cannot be read; booting committed slot ''${ab_active}"
+      if test -n "''${ab_active}"; then setenv ab_boot ''${ab_active}; else setenv ab_boot a; fi
+      run ab_load
+    fi
+    setenv bootargs "''${bootargs} emco.slot=''${ab_boot} mw.slot=''${ab_boot}"
     booti ''${kernel_addr_r} ''${ramdisk_addr_r}:''${filesize} ''${fdt_addr_r}
     EOF
     mkimage -A arm64 -O linux -T script -C none -n kd240-ab-boot -d boot.cmd $out
   '';
 
-  squashfs = pkgs.callPackage "${modulesPath}/../lib/make-squashfs.nix" {
-    storeContents = [ toplevel ];
-    comp = "zstd -Xcompression-level 6";
-  };
-
   cmdline = "init=${toplevel}/init ${toString config.boot.kernelParams}";
+
+  # One slot: the release's store closure at the root (as NixOS's
+  # make-squashfs.nix lays it out, with its registration), and boot/ with
+  # what boot.scr loads. mksquashfs stores the kernel and initrd once (they
+  # are the store's own files). gzip, not zstd: U-Boot reads this
+  # filesystem (sqfsload), and the factory U-Boot 2025.01 was only seen to
+  # have the squashfs commands, not zstd, on the board (2026-11-27).
+  squashfs = pkgs.runCommand "kd240-slot.squashfs" {
+    nativeBuildInputs = [ pkgs.buildPackages.squashfsTools ];
+    __structuredAttrs = true;
+    unsafeDiscardReferences.out = true;
+  } ''
+    closureInfo=${pkgs.closureInfo { rootPaths = [ toplevel ]; }}
+    cp $closureInfo/registration nix-path-registration
+    mkdir boot
+    cp ${toplevel}/kernel boot/Image
+    cp ${toplevel}/initrd boot/initrd
+    cp ${toplevel}/dtbs/${dtb} boot/dtb
+    printf 'bootargs=%s\n' ${lib.escapeShellArg cmdline} > boot/cmdline
+    test $(stat -c %s boot/cmdline) -le 4096
+    SOURCE_DATE_EPOCH=0 mksquashfs nix-path-registration boot $(cat $closureInfo/store-paths) $out \
+      -no-hardlinks -keep-as-directory -all-root -b 1048576 -comp gzip \
+      -processors $NIX_BUILD_CORES -root-mode 0755
+  '';
+
 
   bundle = pkgs.runCommand "kd240-bundle" { nativeBuildInputs = [ pkgs.buildPackages.jq ]; } ''
     mkdir $out
@@ -195,7 +226,7 @@ in
   boot.initrd.postDeviceCommands = ''
     slot=
     for w in $(cat /proc/cmdline); do
-      case "$w" in emco.slot=a) slot=02 ;; emco.slot=b) slot=03 ;; esac
+      case "$w" in emco.slot=a|mw.slot=a) slot=02 ;; emco.slot=b|mw.slot=b) slot=03 ;; esac
     done
     if [ -z "$slot" ]; then
       echo "emco: no emco.slot= on the command line; trying slot a"
@@ -228,8 +259,8 @@ in
       };
       neededForBoot = true;
     };
-    # The FAT partition: boot.scr and both slots' boot files. The agent
-    # writes the inactive slot's directory here.
+    # The FAT partition: boot.scr. (a/ and b/ hold a copy of each slot's
+    # boot files for tools that read them; boot.scr loads from the slot.)
     "/boot" = {
       device = "/dev/disk/by-label/KD240BOOT";
       fsType = "vfat";
@@ -243,6 +274,30 @@ in
   nix.gc.automatic = lib.mkForce false;
   system.switch.enable = false;
   documentation.enable = false;
+
+  # The root is updated with mwctl (middleware's sys/os, design.md "Linux
+  # A/B root"): `mwctl os update <rootfs.squashfs> <cert> --version N` over
+  # the LAN writes the inactive slot, `os reboot` tries it once, `os confirm`
+  # commits it. The unit node holds the two slots and the boot state (the
+  # whole card: the state's sectors are in the gap before partition 1); the
+  # module adds the `disk` group and the polkit rule for the reboot.
+  services.mw-posix-node.osSlots = [
+    "/dev/disk/by-partuuid/${diskId}-02"
+    "/dev/disk/by-partuuid/${diskId}-03"
+  ];
+  services.mw-posix-node.osState = "/dev/emco-card";
+  services.udev.extraRules = ''
+    SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", ENV{ID_PART_TABLE_UUID}=="${diskId}", SYMLINK+="emco-card"
+  '';
+  security.polkit.enable = true;
+  # The unit's /dev is the host's (osSlots turns PrivateDevices off), so its
+  # device policy is closed here: the card is a USB mass-storage disk behind
+  # the hub (sd block devices), plus the claim link's PTY when it is on (a
+  # closed policy would otherwise deny /dev/pts and the node would start
+  # with no claim link).
+  systemd.services.mw-posix-node.serviceConfig.DeviceAllow =
+    [ "block-sd rw" ]
+    ++ lib.optional config.services.emco-mesh.claimLink.enable "char-pts rw";
 
   # The card's id, for the fleet agent (services.emco-fleet-agent.diskId).
   system.build.abDiskId = diskId;

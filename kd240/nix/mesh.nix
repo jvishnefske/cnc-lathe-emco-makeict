@@ -502,7 +502,12 @@ in
       systemd.services.mw-posix-node-process = needsIds // {
         description = "Linux payload host: the lathe's process model";
         wantedBy = [ "multi-user.target" ];
-        environment = builtins.removeAttrs posixService.environment [ "PATH" "MW_POSIX_NODE_LOCAL_SERIAL" "MW_ZENOH_LISTEN" ] // claimEnv "process" // lib.optionalAttrs cfg.lan.enable {
+        # Not the unit node's serial port, LAN listener or Linux root slots:
+        # the process node copies its environment, and one node serves each.
+        environment = builtins.removeAttrs posixService.environment [
+          "PATH" "MW_POSIX_NODE_LOCAL_SERIAL" "MW_ZENOH_LISTEN"
+          "MW_POSIX_NODE_OS_SLOTS" "MW_POSIX_NODE_OS_STATE" "MW_POSIX_NODE_OS_REBOOT"
+        ] // claimEnv "process" // lib.optionalAttrs cfg.lan.enable {
           MW_ZENOH_LISTEN = "tcp/0.0.0.0:${toString processLanPort}";
         } // {
           MW_PORT = toString (config.services.mw-posix-node.port + 1);
@@ -514,7 +519,13 @@ in
         unitConfig.StartLimitIntervalSec = 0;
         # ExecStart (the claim wrapper, or the node) is the unit node's;
         # the wrapper waits for this unit's own MW_POSIX_NODE_LOCAL_SERIAL.
-        serviceConfig = builtins.removeAttrs posixService.serviceConfig [ "ExecStartPre" ] // {
+        serviceConfig = builtins.removeAttrs posixService.serviceConfig [ "ExecStartPre" "DeviceAllow" ] // {
+          # The unit node's devices (the mwctl UART, the root's slots) stay
+          # with it: this node gets a private /dev and neither group. With
+          # the claim link the PTY rules below add what it needs back.
+          PrivateDevices = true;
+          SupplementaryGroups = lib.filter (g: g != "dialout" && g != "disk")
+            (posixService.serviceConfig.SupplementaryGroups or [ ]);
           # A uid of its own: the process node is the one payloads reach
           # over Zenoh, so it must not open the unit node's claim PTY (and
           # TIOCSTI into it) or read its state. systemd chowns an existing
@@ -542,6 +553,11 @@ in
           RestartSec = "5s";
         };
       };
+      # avahi-publish runs as the unit's dynamic user, and NixOS's avahi
+      # refuses services published by non-root users unless this is on
+      # (seen on the board, and in kd240-claim-link-vm, as "Failed to create
+      # client object: An unexpected D-Bus error occurred").
+      services.avahi.publish.userServices = true;
     }
 
     (mkIf claim {

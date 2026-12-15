@@ -124,6 +124,13 @@ in
   # clk_ignore_unused keeps Linux from gating clocks the boot firmware set up
   # for the PL, as Kria Ubuntu does.
   boot.kernelParams = [ "console=ttyPS1,115200" "earlycon" "clk_ignore_unused" ];
+  # A hang reboots the board instead of leaving it dead until someone power
+  # cycles it (2026-11-26: the board stopped answering ping, ssh and serial
+  # a few minutes into a boot, with nothing in the journal; the cause is
+  # unknown). systemd pets the SoC's hardware watchdog (/dev/watchdog0); a
+  # panic reboots after 10 s.
+  systemd.settings.Manager.RuntimeWatchdogSec = "30s";
+  boot.kernel.sysctl."kernel.panic" = 10;
   # The root file system is on the SD card behind the USB card reader, and
   # the USB controller waits for a chain of devices (seen on the board: with
   # these missing, ff9d0000.usb deferred "wait for supplier

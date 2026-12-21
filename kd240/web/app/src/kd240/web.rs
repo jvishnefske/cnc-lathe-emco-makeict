@@ -6,7 +6,7 @@
 //! All interpretation is in the parent module; this only moves strings.
 
 use super::{calls_for, interpret, Decoder, HttpCall, CAPABILITIES};
-use crate::link::*;
+use crate::link::{Capabilities, ErrorKind, ErrorMsg, Incoming, LinkState, MachineLink, Request};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;

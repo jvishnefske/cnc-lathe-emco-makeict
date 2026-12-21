@@ -29,7 +29,10 @@
 //! * **Feed override, tool table, continuous jog**: not offered; see
 //!   [`CAPABILITIES`].
 
-use crate::link::*;
+use crate::link::{
+    Alarm, Axis, Capabilities, Diagnostic, ErrorKind, ErrorMsg, Incoming, MachineEvent, MdiTag,
+    Position, Profile, ProgramInfo, Reply, Request, RunState, Status,
+};
 use emco_sender_core::profile::MachineProfile;
 use serde_json::{json, Value};
 

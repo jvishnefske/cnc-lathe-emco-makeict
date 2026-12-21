@@ -241,7 +241,6 @@ def main():
             lambda data: (out.write(data), out.flush()),
             lambda data: None,
             deadline_polls=args.polls or None)
-        return 0
 
     raw_master, raw_slave = pty.openpty()
     rec_master, rec_slave = pty.openpty()
@@ -278,8 +277,7 @@ def main():
     finally:
         for fd in (raw_master, raw_slave, rec_master, rec_slave):
             os.close(fd)
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

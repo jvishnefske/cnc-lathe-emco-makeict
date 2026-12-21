@@ -25,23 +25,23 @@ wasm=target/wasm32-unknown-unknown/release/emco_egui.wasm
 
 bindgen=(wasm-bindgen)
 have=$(wasm-bindgen --version 2>/dev/null | awk '{print $2}' || true)
-if [ "$have" != "$want" ]; then
+if [[ "$have" != "$want" ]]; then
     command -v nix >/dev/null || { echo "build.sh: need wasm-bindgen $want (have '${have:-none}') and no nix to fetch it" >&2; exit 1; }
     bindgen=(nix shell nixpkgs#wasm-bindgen-cli -c wasm-bindgen)
     have=$("${bindgen[@]}" --version | awk '{print $2}')
-    [ "$have" = "$want" ] || { echo "build.sh: nixpkgs has wasm-bindgen $have, the crate pins $want; change the pin in app/Cargo.toml" >&2; exit 1; }
+    [[ "$have" = "$want" ]] || { echo "build.sh: nixpkgs has wasm-bindgen $have, the crate pins $want; change the pin in app/Cargo.toml" >&2; exit 1; }
 fi
 
 rm -rf dist.tmp && mkdir dist.tmp
 "${bindgen[@]}" --target web --no-typescript --out-dir dist.tmp --out-name emco_egui "$wasm"
 opt=()
 v=$(wasm-opt --version 2>/dev/null | awk '{print $3}' || true)
-if [ -n "$v" ] && [ "$v" -ge 116 ] 2>/dev/null; then
+if [[ -n "$v" ]] && [[ "$v" -ge 116 ]] 2>/dev/null; then
     opt=(wasm-opt)
 elif command -v nix >/dev/null; then
     opt=(nix shell nixpkgs#binaryen -c wasm-opt)
 fi
-if [ ${#opt[@]} -gt 0 ]; then
+if [[ ${#opt[@]} -gt 0 ]]; then
     # The features rustc's wasm32-unknown-unknown target enables by default.
     "${opt[@]}" -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext \
         --enable-mutable-globals --enable-reference-types --enable-multivalue \

@@ -55,10 +55,10 @@ python=$(command -v python3)
 cat >"$work/bin/ssh" <<EOS
 #!$bash
 fwd=""
-while [ \$# -gt 0 ]; do case "\$1" in -o) shift 2;; -L) fwd=\$2; shift 2;; -*) shift;; *@*) shift; break;; *) break;; esac; done
-if [ -n "\$fwd" ]; then
+while [[ \$# -gt 0 ]]; do case "\$1" in -o) shift 2;; -L) fwd=\$2; shift 2;; -*) shift;; *@*) shift; break;; *) break;; esac; done
+if [[ -n "\$fwd" ]]; then
   printf 'TUNNEL %s\n' "\$fwd" >>"$work/ssh.log"
-  [ ! -e "$work/no-tunnel" ] || exit 255
+  [[ ! -e "$work/no-tunnel" ]] || exit 255
   local_port=\${fwd#127.0.0.1:}
   exec "$python" -I "$work/service.py" "$work" "\${local_port%%:*}"
 fi
@@ -89,10 +89,10 @@ cd "$work"
 for bad in "-oProxyCommand=x" "a b" "h;id" "" "user@h" "x/../y"; do
     : >"$work/ssh.log"
     out=$("$bringup" --step 8 --host "$bad" 2>&1) && rc=0 || rc=$?
-    [ "$rc" -eq 2 ] && grep -q "host" <<<"$out" && [ ! -s "$work/ssh.log" ] \
+    [[ "$rc" -eq 2 ]] && grep -q "host" <<<"$out" && [[ ! -s "$work/ssh.log" ]] \
         && ok "--host '$bad' refused, nothing run" || fail "--host '$bad' (rc $rc): $out"
     out=$("$bringup" --step 8 --user "$bad" 2>&1) && rc=0 || rc=$?
-    [ "$rc" -eq 2 ] && grep -q "user" <<<"$out" && [ ! -s "$work/ssh.log" ] \
+    [[ "$rc" -eq 2 ]] && grep -q "user" <<<"$out" && [[ ! -s "$work/ssh.log" ]] \
         && ok "--user '$bad' refused, nothing run" || fail "--user '$bad' (rc $rc): $out"
 done
 
@@ -103,12 +103,12 @@ grep -q "kd240-0123456789abcdef.csr" <<<"$out" && ok "good ids: the CSR path nam
 for bad in "../../etc/x" "0123456789ABCDEF" "0123" "0123456789abcdef0"; do
     printf 'UNIT=%s\nPROCESS=1111111111111111\n' "$bad" >"$work/ids"
     out=$("$bringup" --step 8 --host fake --apply 2>&1) && rc=0 || rc=$?
-    [ "$rc" -eq 1 ] && grep -q "ids" <<<"$out" && [ -z "$(find "$work" -maxdepth 3 -name '*.csr')" ] \
+    [[ "$rc" -eq 1 ]] && grep -q "ids" <<<"$out" && [[ -z "$(find "$work" -maxdepth 3 -name '*.csr')" ]] \
         && ok "UNIT='$bad' refused, no file made" || fail "UNIT='$bad' (rc $rc): $out"
 done
 printf 'UNIT=0123456789abcdef\nPROCESS=../x\n' >"$work/ids"
 out=$("$bringup" --step 8 --host fake 2>&1) && rc=0 || rc=$?
-[ "$rc" -eq 1 ] && grep -q "ids" <<<"$out" && ok "PROCESS='../x' refused" || fail "PROCESS='../x' (rc $rc): $out"
+[[ "$rc" -eq 1 ]] && grep -q "ids" <<<"$out" && ok "PROCESS='../x' refused" || fail "PROCESS='../x' (rc $rc): $out"
 printf 'UNIT=0123456789abcdef\nPROCESS=1111111111111111\n' >"$work/ids"
 
 # ---- --cert with spaces and shell characters reaches the board as one word
@@ -116,7 +116,7 @@ printf 'UNIT=0123456789abcdef\nPROCESS=1111111111111111\n' >"$work/ids"
 odd='my cert;$(touch pwned).crt'
 cp /dev/null "$work/$odd"; cp /dev/null "$work/ca.pem"
 "$bringup" --step 8 --host fake --apply --cert "$work/$odd" --ca "$work/ca.pem" >/dev/null 2>&1 || true
-if [ -f "$work/install-args" ] && [ "$(head -1 "$work/install-args")" = "/tmp/$odd" ] && [ ! -e "$work/pwned" ]; then
+if [[ -f "$work/install-args" ]] && [[ "$(head -1 "$work/install-args")" = "/tmp/$odd" ]] && [[ ! -e "$work/pwned" ]]; then
     ok "the cert's name is quoted on the board's side"
 else
     fail "cert name quoting: $(cat "$work/install-args" 2>/dev/null || echo 'no install')"
@@ -136,13 +136,13 @@ step5() { "$bringup" --step 5 --host fake --tunnel-port "$port" "$@" 2>&1; }
 for bad in "" "abc" "80;id" "0" "65536" "123456" "-1"; do
     fresh
     out=$(step5 --tunnel-port "$bad") && rc=0 || rc=$?
-    [ "$rc" -eq 2 ] && grep -q "tunnel-port" <<<"$out" && [ ! -s "$work/ssh.log" ] \
+    [[ "$rc" -eq 2 ]] && grep -q "tunnel-port" <<<"$out" && [[ ! -s "$work/ssh.log" ]] \
         && ok "--tunnel-port '$bad' refused, nothing run" || fail "--tunnel-port '$bad' (rc $rc): $out"
 done
 
 fresh
 out=$(step5) && rc=0 || rc=$?
-[ "$rc" -eq 0 ] && grep -q "transport mesh, run idle" <<<"$out" && grep -q "process state heard: Idle" <<<"$out" \
+[[ "$rc" -eq 0 ]] && grep -q "transport mesh, run idle" <<<"$out" && grep -q "process state heard: Idle" <<<"$out" \
     && ok "check only: the state is read" || fail "step 5 check (rc $rc): $out"
 grep -qx "TUNNEL 127.0.0.1:$port:127.0.0.1:8080" "$work/ssh.log" \
     && ok "through a tunnel to the board's loopback 8080" || fail "no tunnel: $(cat "$work/ssh.log")"
@@ -154,9 +154,9 @@ closed && ok "the tunnel is closed afterwards" || fail "the tunnel is still open
 
 fresh
 out=$(step5 --apply) && rc=0 || rc=$?
-[ "$rc" -eq 0 ] && grep -q "homed after" <<<"$out" && ok "--apply on the sim driver: homed" \
+[[ "$rc" -eq 0 ]] && grep -q "homed after" <<<"$out" && ok "--apply on the sim driver: homed" \
     || fail "step 5 --apply (rc $rc): $out"
-[ "$(grep -c "^POST" "$work/http.log")" -eq 1 ] \
+[[ "$(grep -c "^POST" "$work/http.log")" -eq 1 ]] \
     && grep -qx 'POST /api/command auth=Bearer the-boards-token body={"kind":"home"}' "$work/http.log" \
     && ok "one home command, with the board's token, through the tunnel" \
     || fail "the command: $(grep "^POST" "$work/http.log" || echo none)"
@@ -166,7 +166,7 @@ closed && ok "the tunnel is closed afterwards" || fail "the tunnel is still open
 # physical node runs the simulator.
 fresh kd240
 out=$(step5 --apply) && rc=0 || rc=$?
-[ "$rc" -eq 1 ] && grep -q "not commanding" <<<"$out" && ! grep -q "^POST" "$work/http.log" \
+[[ "$rc" -eq 1 ]] && grep -q "not commanding" <<<"$out" && ! grep -q "^POST" "$work/http.log" \
     && ok "--apply on the kd240 driver: nothing commanded" || fail "kd240 driver (rc $rc): $out; $(cat "$work/http.log")"
 closed && ok "the tunnel is closed afterwards" || fail "the tunnel is still open"
 
@@ -174,11 +174,11 @@ closed && ok "the tunnel is closed afterwards" || fail "the tunnel is still open
 fresh
 touch "$work/no-tunnel"
 out=$(step5 --apply) && rc=0 || rc=$?
-[ "$rc" -eq 1 ] && grep -q "tunnel to the lathe service" <<<"$out" && [ ! -s "$work/http.log" ] \
+[[ "$rc" -eq 1 ]] && grep -q "tunnel to the lathe service" <<<"$out" && [[ ! -s "$work/http.log" ]] \
     && ! grep -q "sudo cat /var/lib/emco-kd240/token" "$work/ssh.log" \
     && ok "no tunnel: the step fails, no request made, the token never read" \
     || fail "no tunnel (rc $rc): $out"
 rm -f "$work/no-tunnel"
 
 echo "$fails failure(s)"
-[ "$fails" -eq 0 ]
+[[ "$fails" -eq 0 ]]

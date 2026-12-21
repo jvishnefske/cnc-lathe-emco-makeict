@@ -35,7 +35,7 @@ step() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 rust() {
     local dir=$1 fmt=$2
     shift 2
-    if [ "$fmt" = fmt ]; then
+    if [[ "$fmt" = fmt ]]; then
         step "$dir: rustfmt"
         (cd "$dir" && cargo fmt --all -- --check)
     fi
@@ -93,9 +93,9 @@ run() {
     esac
 }
 
-[ $# -gt 0 ] || set -- all
+[[ $# -gt 0 ]] || set -- all
 for part in "$@"; do
-    if [ "$part" = all ]; then
+    if [[ "$part" = all ]]; then
         for p in "${parts[@]}"; do run "$p"; done
     else
         run "$part"

@@ -29,17 +29,17 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 zenohd=${ZENOHD:-$(command -v zenohd || true)}
 py=${PY:?set PY to a python with eclipse-zenoh (see the header)}
-[ -x "$zenohd" ] || { echo "zenohd not found: set ZENOHD" >&2; exit 2; }
+[[ -x "$zenohd" ]] || { echo "zenohd not found: set ZENOHD" >&2; exit 2; }
 for t in openssl jq; do command -v $t >/dev/null || { echo "$t not found" >&2; exit 2; }; done
 uplink=${UPLINK:-$(nix build --no-link --print-out-paths "$repo#checks.x86_64-linux.kd240-uplink-config")/uplink.json}
 golden=$here/zenohd-local.golden.json
 cloud_file=${CLOUD:-}
 
 created=0
-if [ -n "${WORK:-}" ]; then
+if [[ -n "${WORK:-}" ]]; then
     work=$WORK
-    if [ -e "$work" ]; then
-        [ -d "$work" ] && [ -z "$(ls -A "$work")" ] || { echo "WORK=$work is not an empty directory" >&2; exit 2; }
+    if [[ -e "$work" ]]; then
+        [[ -d "$work" ]] && [[ -z "$(ls -A "$work")" ]] || { echo "WORK=$work is not an empty directory" >&2; exit 2; }
     else
         mkdir -p "$work"; created=1
     fi
@@ -51,8 +51,8 @@ declare -A pid=()
 cleanup() {
     for p in "${pid[@]}"; do kill "$p" 2>/dev/null || true; done
     wait 2>/dev/null || true
-    if [ "${KEEP:-}" = 1 ]; then echo "kept $work"
-    elif [ "$created" = 1 ]; then rm -rf "$work"
+    if [[ "${KEEP:-}" = 1 ]]; then echo "kept $work"
+    elif [[ "$created" = 1 ]]; then rm -rf "$work"
     else find "$work" -mindepth 1 -delete; fi
 }
 trap cleanup EXIT
@@ -76,7 +76,7 @@ leaf() { # leaf CA CN EKU [SAN]: CN as edge-ca issues it
         echo "basicConstraints=critical,CA:FALSE"
         echo "keyUsage=critical,digitalSignature"
         echo "extendedKeyUsage=$3"
-        if [ -n "${4:-}" ]; then echo "subjectAltName=$4"; fi
+        if [[ -n "${4:-}" ]]; then echo "subjectAltName=$4"; fi
     } >"$c/$2.ext"
     openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/O=vishnefske-edge/OU=${2%%-*}/CN=$2" \
         -keyout "$c/$2.key" -out "$c/$2.csr" 2>/dev/null
@@ -93,7 +93,7 @@ leaf other-ca "kd240-$N3" clientAuth
 tlsdir() { # tlsdir N [CN]: CN's cert and key with the Zenoh CA; no CN: empty
     local d=$work/tls-$1
     mkdir -p "$d"
-    if [ -n "${2:-}" ]; then
+    if [[ -n "${2:-}" ]]; then
         cp "$c/zenoh-ca.crt" "$d/ca"; cp "$c/$2.crt" "$d/cert"; cp "$c/$2.key" "$d/key"
     fi
     printf '%s' "$d"
@@ -177,7 +177,7 @@ mkdir -p "$work/tls-c"
 cp "$c/zenoh-ca.crt" "$work/tls-c/ca"; cp "$c/server.crt" "$work/tls-c/cert"; cp "$c/server.key" "$work/tls-c/key"
 cloud_conf none >"$work/c-none.json"
 cloud_conf on >"$work/c-on.json"
-if [ -n "$cloud_file" ]; then
+if [[ -n "$cloud_file" ]]; then
     # The mesh router's own file, rewritten as its check.sh does: files and
     # ports here, the test CNs in its lists, the observer added.
     sed -e "s#/etc/mesh/tls#$work/tls-c#g" -e "s#0.0.0.0:7447#127.0.0.1:$PC#" -e "s#0.0.0.0:8000#127.0.0.1:$PWS#" \
@@ -187,7 +187,7 @@ if [ -n "$cloud_file" ]; then
         -e 's#^    subjects: \[$#&\n      { id: "test-observer", link_protocols: ["tls"], cert_common_names: ["observer-t1"] },#' \
         -e 's#^    policies: \[$#&\n      { id: "p-test-observer", subjects: ["test-observer"], rules: ["test-observe-sub", "test-observe-recv"] },#' \
         "$cloud_file" >"$work/c-file.json5"
-    [ "$(grep -c 'test-observe\|kd240-0000000000000\|tool-t1' "$work/c-file.json5")" -ge 6 ] \
+    [[ "$(grep -c 'test-observe\|kd240-0000000000000\|tool-t1' "$work/c-file.json5")" -ge 6 ]] \
         || { echo "CLOUD=$cloud_file: could not add the test CNs and observer" >&2; exit 2; }
 fi
 
@@ -212,13 +212,13 @@ for n in 1 2 3; do
 done
 lst=""
 for n in 1 2 3; do lst+=$(ss -Hltnp 2>/dev/null | grep "pid=${pid[b$n]}," || true); done
-[ -z "$lst" ] && ok "the B's listen on nothing" || fail "a B listens: $lst"
+[[ -z "$lst" ]] && ok "the B's listen on nothing" || fail "a B listens: $lst"
 grep -qi "access control not enabled" "$work/b1.log" && fail "B1's ACL is not enabled" || ok "B1's ACL is enabled"
 
 run_cases() { # run_cases LABEL C-CONFIG
     local label=$1 conf=$2
     echo "--- $label"
-    [ -n "${pid[c]:-}" ] && stop c
+    [[ -n "${pid[c]:-}" ]] && stop c
     start c "$conf"
     for _ in $(seq 50); do listening $PC && break; sleep 0.1; done
     alive c || { fail "$label: C exited:"; tail -20 "$work/c.log"; return; }
@@ -237,7 +237,7 @@ run_cases() { # run_cases LABEL C-CONFIG
 
 run_cases "C without an ACL: B's ACL alone" "$work/c-none.json"
 run_cases "C with the mesh router's ACL (W3c's rules)" "$work/c-on.json"
-[ -n "$cloud_file" ] && run_cases "C on $cloud_file itself" "$work/c-file.json5"
+[[ -n "$cloud_file" ]] && run_cases "C on $cloud_file itself" "$work/c-file.json5"
 
 # ---- afterwards ------------------------------------------------------------------
 for n in 1 2 3 4; do alive "a$n" && ok "A$n still up" || fail "A$n died"; done
@@ -252,4 +252,4 @@ grep -i -m2 "cert\|key\|tls" "$work/b4.log" | cut -c1-220 | sed 's/^/        /' 
 n=$(grep -c "is unauthorized to" "$work/b1.log" || true)
 echo "B1 logged $n denials (\"is unauthorized to\"; per-key cache entries included)"
 echo "$fails failure(s)"
-[ "$fails" -eq 0 ]
+[[ "$fails" -eq 0 ]]

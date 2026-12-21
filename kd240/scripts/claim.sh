@@ -50,7 +50,7 @@ pkcs11=""
 info_only=""
 socket=""
 
-while [ $# -gt 0 ]; do
+while [[ $# -gt 0 ]]; do
     case "$1" in
         unit | process) which=$1; shift ;;
         --host) host=${2?--host needs a host}; shift 2 ;;
@@ -65,23 +65,23 @@ while [ $# -gt 0 ]; do
 done
 die() { printf 'claim.sh: %s\n' "$*" >&2; exit 1; }
 # --host and --user go to ssh: a name, never an option or a shell word.
-valid_name() { case "$1" in "" | -* | *[!A-Za-z0-9._-]*) return 1 ;; esac; }
+valid_name() { case "$1" in "" | -* | *[!A-Za-z0-9._-]*) return 1 ;; *) ;; esac; }
 for v in "host:$host" "user:$user"; do
     if ! valid_name "${v#*:}"; then
         printf 'claim.sh: --%s must be letters, digits, . _ - (not starting with -): %s\n' "${v%%:*}" "'${v#*:}'" >&2
         exit 2
     fi
 done
-[ -n "$which" ] || { printf 'claim.sh: which node: unit or process\n\n%s' "$HELP" >&2; exit 2; }
-if [ -n "$key" ] && [ -n "$pkcs11" ]; then die "--key and --pkcs11: give one"; fi
-if [ -z "$info_only" ] && [ -z "$key$pkcs11" ]; then die "give --key FILE or --pkcs11 LABEL (or --info)"; fi
-if [ -n "$key" ] && [ ! -r "$key" ]; then die "$key: no such key file"; fi
+[[ -n "$which" ]] || { printf 'claim.sh: which node: unit or process\n\n%s' "$HELP" >&2; exit 2; }
+if [[ -n "$key" ]] && [[ -n "$pkcs11" ]]; then die "--key and --pkcs11: give one"; fi
+if [[ -z "$info_only" ]] && [[ -z "$key$pkcs11" ]]; then die "give --key FILE or --pkcs11 LABEL (or --info)"; fi
+if [[ -n "$key" ]] && [[ ! -r "$key" ]]; then die "$key: no such key file"; fi
 for t in "$mwctl" "$socat"; do command -v "$t" >/dev/null || die "$t not found"; done
 
 remote_sock=/run/emco-mesh-claim-$which/sock
 # socat reads `:` and `,` in an EXEC address as its own separators, hence \:.
-if [ -n "$socket" ]; then
-    case "$socket" in *[:,]*) die "--socket: a path without : or , please" ;; esac
+if [[ -n "$socket" ]]; then
+    case "$socket" in *[:,]*) die "--socket: a path without : or , please" ;; *) ;; esac
     link=(EXEC:"$socat - UNIX-CONNECT\:$socket")
     where=$socket
 else
@@ -93,7 +93,7 @@ fi
 tmp=$(mktemp -d)
 pid=""
 cleanup() {
-    if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+    if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
     rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -102,11 +102,11 @@ port=$tmp/$which.tty
 "$socat" PTY,link="$port",rawer,echo=0 "${link[@]}" 2>"$tmp/socat.log" &
 pid=$!
 for _ in $(seq 50); do
-    [ -e "$port" ] && break
+    [[ -e "$port" ]] && break
     kill -0 "$pid" 2>/dev/null || break
     sleep 0.1
 done
-if [ ! -e "$port" ] || ! kill -0 "$pid" 2>/dev/null; then
+if [[ ! -e "$port" ]] || ! kill -0 "$pid" 2>/dev/null; then
     cat "$tmp/socat.log" >&2
     die "no link to $where (is the claim link on? BRINGUP.md step 2)"
 fi
@@ -117,7 +117,7 @@ run_mwctl() {
     shift
     __out=$("$mwctl" --port "$port" --timeout 3000 "$@" 2>&1) || __rc=$?
     printf -v "$__var" '%s' "$__out"
-    if [ "$__rc" -ne 0 ]; then
+    if [[ "$__rc" -ne 0 ]]; then
         printf '%s\n' "$__out" >&2
         case "$__out" in
             *"Not a typewriter"*)
@@ -132,7 +132,7 @@ run_mwctl() {
 echo "== $which node, over $where"
 run_mwctl info trust info || die "trust info failed"
 printf '%s\n' "$info"
-[ -z "$info_only" ] || exit 0
+[[ -z "$info_only" ]] || exit 0
 
 state=$(printf '%s\n' "$info" | sed -n 's/^trust: *//p' | head -1)
 case "$state" in
@@ -144,7 +144,7 @@ case "$state" in
     *) die "unexpected trust info (no 'trust:' line)" ;;
 esac
 
-if [ -n "$key" ]; then signer=(--key "$key"); else signer=(--pkcs11 "$pkcs11"); fi
+if [[ -n "$key" ]]; then signer=(--key "$key"); else signer=(--pkcs11 "$pkcs11"); fi
 run_mwctl out trust claim "${signer[@]}" || die "trust claim failed"
 printf '%s\n' "$out"
 run_mwctl info trust info || die "trust info after the claim failed"

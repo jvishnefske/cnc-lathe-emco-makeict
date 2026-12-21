@@ -108,7 +108,10 @@ pub fn take(p: embassy_stm32::Peripherals) -> Board {
 /// ST-LINK's MCO, so the PLL is set from that rather than from the crystal
 /// that is not fitted.
 pub fn clocks(config: &mut embassy_stm32::Config) {
-    use embassy_stm32::rcc::*;
+    use embassy_stm32::rcc::{
+        mux, AHBPrescaler, APBPrescaler, Hse, HseMode, Pll, PllMul, PllPDiv, PllPreDiv, PllQDiv,
+        PllSource, Sysclk,
+    };
 
     config.rcc.hse = Some(Hse {
         freq: embassy_stm32::time::Hertz(8_000_000),

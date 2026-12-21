@@ -6,7 +6,7 @@
 //! moves (machine strip, DRO, belt and spindle, jog, program run box). The
 //! log runs along the bottom.
 
-use crate::link::*;
+use crate::link::{Axis, LinkState, MachineLink, Request};
 use crate::screen::{Prefs, Screen, Tab};
 use crate::toolpath;
 use egui::{Align, Color32, RichText, Ui};
@@ -826,6 +826,7 @@ fn belt_question(ctx: &egui::Context, s: &mut Screen, prefs: &mut dyn Prefs) {
 mod tests {
     use super::*;
     use crate::kd240::CAPABILITIES;
+    use crate::link::{Incoming, Reply, RunState};
     use crate::screen::tests::{status, MockLink};
     use crate::screen::MemoryPrefs;
 

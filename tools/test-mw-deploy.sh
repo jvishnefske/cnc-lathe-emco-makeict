@@ -16,7 +16,7 @@ trap 'rm -rf "$work"' EXIT
 
 pass=0 fail=0
 ok() { pass=$((pass + 1)); printf 'ok    %s\n' "$1"; }
-bad() { fail=$((fail + 1)); printf 'FAIL  %s\n' "$1"; [ -z "${2:-}" ] || printf '      %s\n' "$2"; }
+bad() { fail=$((fail + 1)); printf 'FAIL  %s\n' "$1"; [[ -z "${2:-}" ]] || printf '      %s\n' "$2"; }
 
 # The stand-in: appends its arguments to $FAKE_LOG, one call per line, and
 # answers `info` as a node with id $FAKE_NODE; `signer` succeeds only when
@@ -25,15 +25,15 @@ cat >"$work/mwctl" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_LOG"
 case " $* " in
-    *" signer "*) [ -n "${MW_SIGNER:-}" ] || exit 1; echo "signer: $MW_SIGNER" ;;
+    *" signer "*) [[ -n "${MW_SIGNER:-}" ]] || exit 1; echo "signer: $MW_SIGNER" ;;
     *" scout "*)
         echo "KIND    ZENOH ID  ADDRESS                VIA     NODE              CHIP          FIRMWARE / PAYLOAD"
         echo "peer    aa11      tcp/192.0.2.7:7448     direct  00000000000000a1  linux-aarch64 26.11.21 / empty"
         echo "client  bb22      -                      aa11    00000000000000b2  rt1050        0.6 / running" ;;
     *" info "*)
-        [ -z "${FAKE_SILENT:-}" ] || { echo "mwctl: timed out" >&2; exit 3; }
+        [[ -z "${FAKE_SILENT:-}" ]] || { echo "mwctl: timed out" >&2; exit 3; }
         printf 'chip:             linux-aarch64\nnode:             %s\npayload status:   empty\n' "$FAKE_NODE" ;;
-    *" upload "*) [ -z "${FAKE_REFUSE_UPLOAD:-}" ] || { echo "mwctl: Denied" >&2; exit 4; } ;;
+    *" upload "*) [[ -z "${FAKE_REFUSE_UPLOAD:-}" ]] || { echo "mwctl: Denied" >&2; exit 4; } ;;
 esac
 EOF
 chmod +x "$work/mwctl"
@@ -53,7 +53,7 @@ run() {
     local name=$1 want=$2
     shift 2
     local envs=()
-    while [ "$1" != -- ]; do envs+=("$1"); shift; done
+    while [[ "$1" != -- ]]; do envs+=("$1"); shift; done
     shift
     log=$work/log
     : >"$log"
@@ -63,14 +63,14 @@ run() {
         "${envs[@]}" "$deploy" "$@" 2>&1 </dev/null)
     rc=$?
     set -e
-    if [ "$rc" -eq "$want" ]; then ok "$name (exit $rc)"; else bad "$name: exit $rc, wanted $want" "$out"; fi
+    if [[ "$rc" -eq "$want" ]]; then ok "$name (exit $rc)"; else bad "$name: exit $rc, wanted $want" "$out"; fi
 }
 
 # has <name> <pattern>: a logged call matches; hasnt: none does.
 has() { if grep -qE -- "$2" "$log"; then ok "$1"; else bad "$1" "calls: $(tr '\n' '|' <"$log")"; fi; }
 hasnt() { if grep -qE -- "$2" "$log"; then bad "$1" "calls: $(tr '\n' '|' <"$log")"; else ok "$1"; fi; }
 says() { if grep -qF -- "$2" <<<"$out"; then ok "$1"; else bad "$1" "$out"; fi; }
-calls() { if [ "$(wc -l <"$log")" -eq "$2" ]; then ok "$1"; else bad "$1: $(wc -l <"$log") calls, wanted $2" "$(cat "$log")"; fi; }
+calls() { if [[ "$(wc -l <"$log")" -eq "$2" ]]; then ok "$1"; else bad "$1: $(wc -l <"$log") calls, wanted $2" "$(cat "$log")"; fi; }
 
 # ---- usage
 run "no argument is a usage error" 2 -- 
@@ -128,7 +128,7 @@ has "upload" " upload "
 has "bind" " bind "
 has "start, last of the three" "^--port $port --timeout 300 start$"
 says "says it was started" "deployed and started"
-if [ "$(grep -nE ' (upload|bind) |start$' "$log" | cut -d: -f1 | tr '\n' ' ')" = "2 3 4 " ]; then
+if [[ "$(grep -nE ' (upload|bind) |start$' "$log" | cut -d: -f1 | tr '\n' ' ')" = "2 3 4 " ]]; then
     ok "info, upload, bind, start, in that order"
 else
     bad "order" "$(cat "$log")"
@@ -185,4 +185,4 @@ run "a tool that is not there is named" 1 MWCTL=mwctl-not-installed -- usb "$por
 says "says how to get it" "nix develop"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
-[ "$fail" -eq 0 ]
+[[ "$fail" -eq 0 ]]

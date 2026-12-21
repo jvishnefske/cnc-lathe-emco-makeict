@@ -335,20 +335,25 @@ class VirtualEmco:
             if self.spindle_on and self.spindle_rpm == 0:
                 self.spindle_on = False
         for m in mcodes:
-            if m in (3, 4):
-                if self.spindle_rpm <= 0:
-                    self._emit(b"error: spindle speed not set (S word)\r\n")
-                    return False
-                self.spindle_on = True
-                self.spindle_dir = 1 if m == 3 else -1
-            elif m == 5:
-                self.spindle_on = False
-                self.spindle_dir = 0
-            elif m in (2, 30):
-                self.spindle_on = False
-                self.spindle_dir = 0
-                self.absolute = True
-                self.metric = True
+            if not self._apply_mcode(m):
+                return False
+        return True
+
+    def _apply_mcode(self, m):
+        if m in (3, 4):
+            if self.spindle_rpm <= 0:
+                self._emit(b"error: spindle speed not set (S word)\r\n")
+                return False
+            self.spindle_on = True
+            self.spindle_dir = 1 if m == 3 else -1
+        elif m == 5:
+            self.spindle_on = False
+            self.spindle_dir = 0
+        elif m in (2, 30):
+            self.spindle_on = False
+            self.spindle_dir = 0
+            self.absolute = True
+            self.metric = True
         return True
 
     def _dispatch_action(self, gcodes, args, scale):

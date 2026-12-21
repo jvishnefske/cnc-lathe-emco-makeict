@@ -48,6 +48,36 @@ export class MotionSim {
     return { x: m.x1 - this.pos.x, z: m.z1 - this.pos.z };
   }
 
+  private interpolateMotion(m: Motion, t: number): { x: number; z: number } {
+    if (m.kind === "arc") {
+      return arcPoint(m, t);
+    }
+    return {
+      x: m.x0 + (m.x1 - m.x0) * t,
+      z: m.z0 + (m.z1 - m.z0) * t,
+    };
+  }
+
+  private stepCurrent(m: Motion, budget: number, done: number[]): number {
+    const len = motionLength(m);
+    const v = this.speedMmMin(m);
+    const remaining = len - this.travelled;
+    const canGo = v * budget;
+    if (canGo >= remaining - 1e-9 || len < 1e-9) {
+      this.pos = { x: m.x1, z: m.z1 };
+      const consumed = v > 0 ? remaining / v : 0;
+      this.queue.shift();
+      this.travelled = 0;
+      const next = this.queue[0];
+      if (!next || next.line !== m.line) done.push(m.line);
+      return budget - consumed;
+    }
+    this.travelled += canGo;
+    const t = len > 0 ? this.travelled / len : 1;
+    this.pos = this.interpolateMotion(m, t);
+    return 0;
+  }
+
   /**
    * Advance by dtMs. Returns the 0-based source lines whose last motion
    * completed during this step (for ack generation / line advance).
@@ -59,30 +89,7 @@ export class MotionSim {
     while (budget > 0) {
       const m = this.queue[0];
       if (!m) break;
-      const len = motionLength(m);
-      const v = this.speedMmMin(m);
-      const remaining = len - this.travelled;
-      const canGo = v * budget;
-      if (canGo >= remaining - 1e-9 || len < 1e-9) {
-        this.pos = { x: m.x1, z: m.z1 };
-        budget -= v > 0 ? remaining / v : 0;
-        this.queue.shift();
-        this.travelled = 0;
-        const next = this.queue[0];
-        if (!next || next.line !== m.line) done.push(m.line);
-      } else {
-        this.travelled += canGo;
-        const t = len > 0 ? this.travelled / len : 1;
-        if (m.kind === "arc") {
-          this.pos = arcPoint(m, t);
-        } else {
-          this.pos = {
-            x: m.x0 + (m.x1 - m.x0) * t,
-            z: m.z0 + (m.z1 - m.z0) * t,
-          };
-        }
-        budget = 0;
-      }
+      budget = this.stepCurrent(m, budget, done);
     }
     return done;
   }

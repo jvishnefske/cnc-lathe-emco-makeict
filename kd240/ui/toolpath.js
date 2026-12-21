@@ -220,39 +220,46 @@ export class ToolpathView {
     ctx.fillText("℄", w - 16, sy - 4);
   }
 
+  segmentStyle(seg, done, active) {
+    if (seg.kind === "rapid") {
+      return { color: done ? COLORS.rapidDone : COLORS.rapidPending, dash: [5, 5], width: 1 };
+    }
+    const width = active ? 2.5 : 1.75;
+    if (seg.kind === "thread") {
+      return { color: done ? COLORS.threadDone : COLORS.threadPending, dash: [8, 2, 2, 2], width };
+    }
+    return { color: done ? COLORS.feedDone : COLORS.feedPending, dash: [], width };
+  }
+
+  drawSegment(ctx, seg, w, h, flip) {
+    const done = seg.line <= this.executedThrough;
+    const active = seg.line === this.currentLine;
+    const style = this.segmentStyle(seg, done, active);
+    ctx.strokeStyle = style.color;
+    ctx.lineWidth = style.width;
+    ctx.setLineDash(style.dash);
+    ctx.beginPath();
+    const pts =
+      seg.kind === "arc"
+        ? tessellateArc(seg, this.view.pxPerMm)
+        : [
+            { z: seg.z0, x: seg.x0 },
+            { z: seg.z1, x: seg.x1 },
+          ];
+    pts.forEach((p, i) => {
+      const q = this.s(p.z, flip * p.x, w, h);
+      if (i === 0) ctx.moveTo(q.sx, q.sy);
+      else ctx.lineTo(q.sx, q.sy);
+    });
+    ctx.stroke();
+  }
+
   drawSegments(ctx, w, h, mirrored) {
     ctx.save();
     if (mirrored) ctx.globalAlpha = COLORS.mirrorAlpha;
     const flip = mirrored ? -1 : 1;
     for (const seg of this.backplot.segments) {
-      const done = seg.line <= this.executedThrough;
-      const active = seg.line === this.currentLine;
-      let color = done ? COLORS.feedDone : COLORS.feedPending;
-      let dash = [];
-      if (seg.kind === "rapid") {
-        color = done ? COLORS.rapidDone : COLORS.rapidPending;
-        dash = [5, 5];
-      } else if (seg.kind === "thread") {
-        color = done ? COLORS.threadDone : COLORS.threadPending;
-        dash = [8, 2, 2, 2];
-      }
-      ctx.strokeStyle = color;
-      ctx.lineWidth = seg.kind === "rapid" ? 1 : active ? 2.5 : 1.75;
-      ctx.setLineDash(dash);
-      ctx.beginPath();
-      const pts =
-        seg.kind === "arc"
-          ? tessellateArc(seg, this.view.pxPerMm)
-          : [
-              { z: seg.z0, x: seg.x0 },
-              { z: seg.z1, x: seg.x1 },
-            ];
-      pts.forEach((p, i) => {
-        const q = this.s(p.z, flip * p.x, w, h);
-        if (i === 0) ctx.moveTo(q.sx, q.sy);
-        else ctx.lineTo(q.sx, q.sy);
-      });
-      ctx.stroke();
+      this.drawSegment(ctx, seg, w, h, flip);
     }
     ctx.setLineDash([]);
     ctx.restore();

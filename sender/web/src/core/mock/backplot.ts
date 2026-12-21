@@ -103,7 +103,7 @@ export function buildBackplot(motions: Motion[], stock: StockSpec | null): Backp
     zMin = Math.min(zMin, stock.zFaceMm - stock.lengthMm);
     zMax = Math.max(zMax, stock.zFaceMm);
   }
-  if (!isFinite(xMin)) {
+  if (!Number.isFinite(xMin)) {
     xMin = 0;
     xMax = 1;
     zMin = -1;

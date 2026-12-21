@@ -188,28 +188,35 @@ class VirtualEmco:
 
     # ------------------------------------------------------------------ I/O
 
+    def _feed_byte(self, b):
+        if b == CTRL_X:
+            self._abort()
+        elif b == 0x3F:  # '?'
+            self._status_report()
+        elif b == 0x21:  # '!'
+            self._feed_hold()
+        elif b == 0x7E:  # '~'
+            self._resume()
+        elif b in (0x11, 0x13):
+            return  # host-side XON/XOFF: ignored, we only pace the host
+        elif b in (0x0D, 0x0A):
+            self._flush_linebuf()
+        else:
+            self._linebuf.append(b)
+
+    def _flush_linebuf(self):
+        if not self._linebuf:
+            return
+        self.queue.append(self._linebuf.decode("ascii", "replace"))
+        self._linebuf = bytearray()
+        if self.state not in (IDLE,):
+            self._send_flow(XOFF)
+
     def feed(self, data, now_ms):
         """Consume bytes from the host at time now_ms; return machine output."""
         self.step(now_ms)
         for b in data:
-            if b == CTRL_X:
-                self._abort()
-            elif b == 0x3F:  # '?'
-                self._status_report()
-            elif b == 0x21:  # '!'
-                self._feed_hold()
-            elif b == 0x7E:  # '~'
-                self._resume()
-            elif b in (0x11, 0x13):
-                pass  # host-side XON/XOFF: ignored, we only pace the host
-            elif b in (0x0D, 0x0A):
-                if self._linebuf:
-                    self.queue.append(self._linebuf.decode("ascii", "replace"))
-                    self._linebuf = bytearray()
-                    if self.state not in (IDLE,):
-                        self._send_flow(XOFF)
-            else:
-                self._linebuf.append(b)
+            self._feed_byte(b)
         self._pump()
         return self._take_output()
 
@@ -239,102 +246,86 @@ class VirtualEmco:
 
     # ------------------------------------------------------------ execution
 
+    def _finish_motion_if_due(self):
+        m = self._motion
+        if not m or self.now_ms < m["t0"] + m["dur_ms"]:
+            return False
+        self.x, self.z = m["x1"], m["z1"]
+        self.true_x, self.true_z = m["tx1"], m["tz1"]
+        if m.get("stalled"):
+            self.stall_count += 1
+            self.notes.append(
+                "STALL (tack-tack): carriage hit a mechanical "
+                "stop at X%.3f Z%.3f but the control believes "
+                "X%.3f Z%.3f — position lost, re-reference!"
+                % (self.true_x, self.true_z, self.x, self.z))
+        if m["kind"] == "home":
+            self.referenced = True
+        self._motion = None
+        self.state = IDLE
+        self._emit(b"ok\r\n")
+        return True
+
+    def _pump_once(self):
+        progressed = False
+        if self.state in (RUN, HOMING) and self._finish_motion_if_due():
+            progressed = True
+        elif self.state in (DWELL, TOOLCHANGE) and self.now_ms >= self._busy_until:
+            self._busy_until = None
+            self.state = IDLE
+            self._emit(b"ok\r\n")
+            progressed = True
+        if self.state == ALARM and self.queue:
+            self.queue.pop(0)
+            self._emit(b"error: alarm lock (send Ctrl-X to reset)\r\n")
+            progressed = True
+        elif self.state == IDLE and self.queue:
+            self._execute(self.queue.pop(0))
+            progressed = True
+        return progressed
+
     def _pump(self):
-        progressed = True
-        while progressed:
-            progressed = False
-            if self.state in (RUN, HOMING) and self._motion:
-                m = self._motion
-                if self.now_ms >= m["t0"] + m["dur_ms"]:
-                    self.x, self.z = m["x1"], m["z1"]
-                    self.true_x, self.true_z = m["tx1"], m["tz1"]
-                    if m.get("stalled"):
-                        self.stall_count += 1
-                        self.notes.append(
-                            "STALL (tack-tack): carriage hit a mechanical "
-                            "stop at X%.3f Z%.3f but the control believes "
-                            "X%.3f Z%.3f — position lost, re-reference!"
-                            % (self.true_x, self.true_z, self.x, self.z))
-                    if m["kind"] == "home":
-                        self.referenced = True
-                    self._motion = None
-                    self.state = IDLE
-                    self._emit(b"ok\r\n")
-                    progressed = True
-            elif self.state in (DWELL, TOOLCHANGE):
-                if self.now_ms >= self._busy_until:
-                    self._busy_until = None
-                    self.state = IDLE
-                    self._emit(b"ok\r\n")
-                    progressed = True
-            if self.state == ALARM and self.queue:
-                self.queue.pop(0)
-                self._emit(b"error: alarm lock (send Ctrl-X to reset)\r\n")
-                progressed = True
-            elif self.state == IDLE and self.queue:
-                line = self.queue.pop(0)
-                self._execute(line)
-                progressed = True
+        while self._pump_once():
+            pass
         if self.state == IDLE and not self.queue:
             self._send_flow(XON)
 
-    def _execute(self, line):
-        text = _COMMENT_PAREN_RE.sub(" ", line).split(";", 1)[0].strip()
-        if not text:
-            self._emit(b"ok\r\n")
-            return
-        words = []
-        consumed = _WORD_RE.sub(" ", text)
-        if consumed.strip():
-            self._emit(("error: cannot parse %r\r\n"
-                        % consumed.strip().split()[0]).encode())
-            return
-        for letter, value in _WORD_RE.findall(text):
-            words.append((letter.upper(), float(value)))
-
-        gcodes = [v for (l, v) in words if l == "G"]
-        mcodes = [v for (l, v) in words if l == "M"]
-        args = {l: v for (l, v) in words if l not in ("G", "M", "N")}
-
+    def _apply_gcode_modes(self, gcodes):
+        modal_flags = {
+            20: ("metric", False),
+            21: ("metric", True),
+            90: ("absolute", True),
+            91: ("absolute", False),
+            7: ("diameter_mode", True),
+            8: ("diameter_mode", False),
+            94: ("feed_per_rev", False),
+            95: ("feed_per_rev", True),
+        }
         for g in gcodes:
-            if g == 20:
-                self.metric = False
-            elif g == 21:
-                self.metric = True
-            elif g == 90:
-                self.absolute = True
-            elif g == 91:
-                self.absolute = False
-            elif g == 7:              # diameter mode (the EMCO default way
-                self.diameter_mode = True   # of programming X)
-            elif g == 8:              # radius mode
-                self.diameter_mode = False
-            elif g == 94:             # feed per minute
-                self.feed_per_rev = False
-            elif g == 95:             # feed per revolution
-                self.feed_per_rev = True
-            elif g == 54:             # select the (preset) work offset
+            if g in modal_flags:
+                attr, val = modal_flags[g]
+                setattr(self, attr, val)
+            elif g == 54:
                 self.offset_x = self.profile["g54_x_mm"]
                 self.offset_z = self.profile["g54_z_mm"]
-            elif g in (18, 40):       # XZ plane / cutter comp off: accepted
-                pass                  # no-ops (the sim has no comp, and XZ
-                                      # is the only plane it knows)
-            elif g in (0, 1, 4, 28, 53):
-                pass
-            else:
+            elif g not in (0, 1, 4, 18, 28, 40, 53):
                 self._emit(("error: unsupported G%g\r\n" % g).encode())
-                return
+                return False
+        return True
+
+    def _validate_words(self, mcodes, args):
         for m in mcodes:
             if m not in (2, 3, 4, 5, 6, 30):
                 self._emit(("error: unsupported M%g\r\n" % m).encode())
-                return
+                return False
         for letter in args:
             if letter not in ("X", "Z", "F", "S", "T", "P"):
                 self._emit(("error: unsupported word %s%g\r\n"
                             % (letter, args[letter])).encode())
-                return
+                return False
+        return True
 
-        scale = 1.0 if self.metric else 25.4
+    def _apply_spindle_and_mcodes(self, mcodes, args, scale):
         if "F" in args:
             # mm/min under G94, mm/rev under G95; clamped at motion time.
             self.feed_mm_min = args["F"] * scale
@@ -347,7 +338,7 @@ class VirtualEmco:
             if m in (3, 4):
                 if self.spindle_rpm <= 0:
                     self._emit(b"error: spindle speed not set (S word)\r\n")
-                    return
+                    return False
                 self.spindle_on = True
                 self.spindle_dir = 1 if m == 3 else -1
             elif m == 5:
@@ -358,15 +349,15 @@ class VirtualEmco:
                 self.spindle_dir = 0
                 self.absolute = True
                 self.metric = True
+        return True
 
+    def _dispatch_action(self, gcodes, args, scale):
         if 28 in gcodes:
             self._start_homing()
             return
-
         if "T" in args:
             self._start_toolchange(int(args["T"]))
             return
-
         if 4 in gcodes:
             seconds = args.get("P", 0.0)
             if seconds < 0:
@@ -375,20 +366,41 @@ class VirtualEmco:
             self.state = DWELL
             self._busy_until = self.now_ms + seconds * 1000.0
             return
-
         motion_g = 0 if 0 in gcodes else (1 if 1 in gcodes else None)
         if motion_g is not None and ("X" in args or "Z" in args):
-            self._start_motion(motion_g, args, scale,
-                               machine_coords=53 in gcodes)
+            self._start_motion(motion_g, args, scale, machine_coords=53 in gcodes)
             return
-        if motion_g == 1 and "X" not in args and "Z" not in args:
+        if motion_g == 1:
             self._emit(b"error: G1 without axis word\r\n")
             return
-
         self._emit(b"ok\r\n")
 
-    def _start_motion(self, g, args, scale, machine_coords=False):
-        p = self.profile
+    def _execute(self, line):
+        text = _COMMENT_PAREN_RE.sub(" ", line).split(";", 1)[0].strip()
+        if not text:
+            self._emit(b"ok\r\n")
+            return
+        consumed = _WORD_RE.sub(" ", text)
+        if consumed.strip():
+            self._emit(("error: cannot parse %r\r\n"
+                        % consumed.strip().split()[0]).encode())
+            return
+        words = [(letter.upper(), float(value))
+                 for letter, value in _WORD_RE.findall(text)]
+        gcodes = [v for (l, v) in words if l == "G"]
+        mcodes = [v for (l, v) in words if l == "M"]
+        args = {l: v for (l, v) in words if l not in ("G", "M", "N")}
+
+        if not self._apply_gcode_modes(gcodes):
+            return
+        if not self._validate_words(mcodes, args):
+            return
+        scale = 1.0 if self.metric else 25.4
+        if not self._apply_spindle_and_mcodes(mcodes, args, scale):
+            return
+        self._dispatch_action(gcodes, args, scale)
+
+    def _compute_target(self, args, scale, machine_coords):
         x1, z1 = self.x, self.z
         # Internal x is always RADIUS in machine coordinates; incoming X
         # words are halved in G7 diameter mode, and shifted by the active
@@ -403,34 +415,42 @@ class VirtualEmco:
         if "Z" in args:
             v = args["Z"] * scale
             z1 = v + oz if self.absolute else self.z + v
+        return x1, z1
 
-        # Soft limits: a simulation safety net, and only meaningful once
-        # referenced — an unreferenced control has no idea where the
-        # stops are, exactly like the real machine.
-        if p["soft_limits"] and self.referenced:
-            if not (p["soft_x_min_mm"] <= x1 <= p["soft_x_max_mm"]):
-                self._trip_alarm(1, "soft limit X (target %.3f mm radius)"
-                                 % x1)
-                return
-            if not (p["soft_z_min_mm"] <= z1 <= p["soft_z_max_mm"]):
-                self._trip_alarm(2, "soft limit Z (target %.3f mm)" % z1)
-                return
+    def _check_soft_limits(self, x1, z1):
+        p = self.profile
+        if not (p["soft_limits"] and self.referenced):
+            return True
+        if not (p["soft_x_min_mm"] <= x1 <= p["soft_x_max_mm"]):
+            self._trip_alarm(1, "soft limit X (target %.3f mm radius)" % x1)
+            return False
+        if not (p["soft_z_min_mm"] <= z1 <= p["soft_z_max_mm"]):
+            self._trip_alarm(2, "soft limit Z (target %.3f mm)" % z1)
+            return False
+        return True
 
-        if g == 1:
-            if self.feed_mm_min is None or self.feed_mm_min <= 0:
-                self._emit(b"error: no feed rate (F word) for G1\r\n")
-                return
-            if self.feed_per_rev:
-                if not self.spindle_on or self.spindle_rpm <= 0:
-                    self._emit(b"error: G95 feed needs the spindle "
-                               b"running (M3/M4 with S)\r\n")
-                    return
-                rate = self.feed_mm_min * self.spindle_rpm
-            else:
-                rate = self.feed_mm_min
-            rate = min(rate, p["max_feed_mm_min"])
-        else:
-            rate = p["rapid_mm_min"]
+    def _motion_rate(self, g):
+        p = self.profile
+        if g != 1:
+            return p["rapid_mm_min"]
+        if self.feed_mm_min is None or self.feed_mm_min <= 0:
+            self._emit(b"error: no feed rate (F word) for G1\r\n")
+            return None
+        if not self.feed_per_rev:
+            return min(self.feed_mm_min, p["max_feed_mm_min"])
+        if not self.spindle_on or self.spindle_rpm <= 0:
+            self._emit(b"error: G95 feed needs the spindle running (M3/M4 with S)\r\n")
+            return None
+        return min(self.feed_mm_min * self.spindle_rpm, p["max_feed_mm_min"])
+
+    def _start_motion(self, g, args, scale, machine_coords=False):
+        p = self.profile
+        x1, z1 = self._compute_target(args, scale, machine_coords)
+        if not self._check_soft_limits(x1, z1):
+            return
+        rate = self._motion_rate(g)
+        if rate is None:
+            return
         dist = math.hypot(x1 - self.x, z1 - self.z)
         if dist <= 1e-9:
             self._emit(b"ok\r\n")
@@ -590,7 +610,7 @@ def hexdump(data):
 
 
 
-def run_pty(args):
+def _open_raw_pty():
     master, slave = os.openpty()
     import termios
     attrs = termios.tcgetattr(slave)
@@ -598,6 +618,63 @@ def run_pty(args):
     attrs[6][termios.VMIN] = 1
     attrs[6][termios.VTIME] = 0
     termios.tcsetattr(slave, termios.TCSANOW, attrs)
+    return master, slave
+
+
+def _pty_log_line(quiet, transcript, direction, data):
+    stamp = time.strftime("%H:%M:%S") + ".%03d" % (time.time() % 1 * 1000)
+    line = "%s %s %s" % (stamp, direction, hexdump(data))
+    if not quiet:
+        print(line)
+    if transcript:
+        transcript.write(line + "\n")
+        transcript.flush()
+
+
+def _pty_log_note(transcript, text):
+    line = "%s -- %s" % (time.strftime("%H:%M:%S"), text)
+    print(line)                      # notes always print: they are
+    if transcript:                   # the stand-in for audible cues
+        transcript.write(line + "\n")
+        transcript.flush()
+
+
+def _pty_read_ready(master):
+    try:
+        ready, _, _ = select.select([master], [], [], 0.02)
+    except InterruptedError:
+        return b""
+    if not ready:
+        return b""
+    try:
+        return os.read(master, 4096)
+    except OSError:       # peer closed; pty may raise EIO
+        return b""
+
+
+def _pty_tick(master, vm, pending_power_cycle, args, transcript):
+    data = _pty_read_ready(master)
+    now = time.monotonic() * 1000.0
+    if pending_power_cycle:
+        del pending_power_cycle[:]
+        out = vm.power_cycle(now)
+        if out:
+            os.write(master, out)
+            _pty_log_line(args.quiet, transcript, "TX", out)
+    if data:
+        _pty_log_line(args.quiet, transcript, "RX", data)
+        out = vm.feed(data, now)
+    else:
+        out = vm.step(now)
+    if out:
+        os.write(master, out)
+        _pty_log_line(args.quiet, transcript, "TX", out)
+    for note in vm.take_notes():
+        _pty_log_note(transcript, note)
+
+
+def run_pty(args):
+    master, slave = _open_raw_pty()
     path = os.ttyname(slave)
 
     print("virtual EMCO PC Turn 50 control box up")
@@ -612,29 +689,12 @@ def run_pty(args):
 
     transcript = (open(confine(args.transcript, os.getcwd()), "a")
                   if args.transcript else None)
-
-    def log(direction, data):
-        stamp = time.strftime("%H:%M:%S") + ".%03d" % (time.time() % 1 * 1000)
-        line = "%s %s %s" % (stamp, direction, hexdump(data))
-        if not args.quiet:
-            print(line)
-        if transcript:
-            transcript.write(line + "\n")
-            transcript.flush()
-
-    def log_note(text):
-        line = "%s -- %s" % (time.strftime("%H:%M:%S"), text)
-        print(line)                      # notes always print: they are
-        if transcript:                   # the stand-in for audible cues
-            transcript.write(line + "\n")
-            transcript.flush()
-
     vm = VirtualEmco(now_ms=time.monotonic() * 1000.0)
     if args.start_referenced:
         vm.referenced = True
         vm.x, vm.z = vm.true_x, vm.true_z
-        log_note("--start-referenced: skipping the G28 ritual (dev "
-                 "shortcut; the real machine never grants this)")
+        _pty_log_note(transcript, "--start-referenced: skipping the G28 ritual (dev "
+                      "shortcut; the real machine never grants this)")
 
     pending_power_cycle = []
     signal.signal(signal.SIGUSR1,
@@ -643,37 +703,10 @@ def run_pty(args):
     out = vm.step(time.monotonic() * 1000.0)
     if out:
         os.write(master, out)
-        log("TX", out)
+        _pty_log_line(args.quiet, transcript, "TX", out)
     try:
         while True:
-            try:
-                ready, _, _ = select.select([master], [], [], 0.02)
-            except InterruptedError:
-                ready = []
-            now = time.monotonic() * 1000.0
-            if pending_power_cycle:
-                del pending_power_cycle[:]
-                out = vm.power_cycle(now)
-                if out:
-                    os.write(master, out)
-                    log("TX", out)
-            if ready:
-                try:
-                    data = os.read(master, 4096)
-                except OSError:       # peer closed; pty may raise EIO
-                    data = b""
-                if data:
-                    log("RX", data)
-                    out = vm.feed(data, now)
-                else:
-                    out = vm.step(now)
-            else:
-                out = vm.step(now)
-            if out:
-                os.write(master, out)
-                log("TX", out)
-            for note in vm.take_notes():
-                log_note(note)
+            _pty_tick(master, vm, pending_power_cycle, args, transcript)
     except KeyboardInterrupt:
         print("\nshutting down.")
     finally:

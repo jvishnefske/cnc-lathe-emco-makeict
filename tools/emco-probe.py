@@ -188,30 +188,22 @@ def collect_response(ser, log, timeout, idle_gap=0.3):
     return bytes(buf)
 
 
-def run_probes(args, selected):
-    try:
-        import serial
-    except ImportError:
-        print("This tool needs pyserial to open the port.")
-        print("Fix: run `nix develop` from the repo root, or "
-              "`pip install pyserial`.")
-        print("(--dry-run and --list work without it.)")
-        return 1
-
+def _confirm_checklist(port):
     print(CHECKLIST)
     try:
-        ack = input('Type "I UNDERSTAND" (exactly) to open %s: ' % args.port)
+        ack = input('Type "I UNDERSTAND" (exactly) to open %s: ' % port)
     except (EOFError, KeyboardInterrupt):
         print("\naborted before opening the port.")
-        return 1
+        return False
     if ack.strip() != "I UNDERSTAND":
         print("checklist not acknowledged — nothing was sent.")
-        return 1
+        return False
+    return True
 
-    log = Log(args.transcript)
-    print("transcript: %s" % args.transcript)
+
+def _open_serial(serial, args, log):
     try:
-        ser = serial.Serial(
+        return serial.Serial(
             port=args.port, baudrate=args.baud,
             bytesize=serial.SEVENBITS if args.framing[0] == "7"
             else serial.EIGHTBITS,
@@ -223,56 +215,84 @@ def run_probes(args, selected):
     except (OSError, serial.SerialException) as e:
         log.write("could not open %s: %s" % (args.port, e))
         log.close()
+        return None
+
+
+def _prompt_probe_action(pid, tier, data, desc, log):
+    print()
+    label = "MOTION-ADJACENT " if tier == 2 else ""
+    log.write("-- next probe: %s (%stier %d) — %s" % (pid, label, tier, desc))
+    log.write("--   would send: %s" % fmt_bytes(data))
+    try:
+        answer = input("   Enter=send, s=skip, q=quit > ").strip()
+    except EOFError:
+        answer = "q"
+    if answer == "q":
+        log.write("-- stopped by user before probe %s." % pid)
+        return "quit"
+    if answer == "s":
+        log.write("-- skipped %s." % pid)
+        return "skip"
+    if tier == 2:
+        try:
+            confirm = input('   This probe can command the machine. '
+                            'Type the probe id ("%s") to confirm: '
+                            % pid).strip()
+        except EOFError:
+            confirm = ""
+        if confirm != pid:
+            log.write("-- not confirmed; skipped %s." % pid)
+            return "skip"
+    return "send"
+
+
+def _send_probe(ser, pid, data, args, log):
+    ser.reset_input_buffer()
+    log.write("-- modem before: %s" % modem_state(ser))
+    ser.write(data)
+    ser.flush()
+    log.write("TX %s" % fmt_bytes(data))
+    resp = collect_response(ser, log, args.timeout)
+    log.write("-- modem after:  %s" % modem_state(ser))
+    if resp:
+        log.write("-- probe %s: %d byte(s) received." % (pid, len(resp)))
+    else:
+        log.write("-- probe %s: silence (%.1fs)." % (pid, args.timeout))
+    time.sleep(args.settle)
+
+
+def run_probes(args, selected):
+    try:
+        import serial
+    except ImportError:
+        print("This tool needs pyserial to open the port.")
+        print("Fix: run `nix develop` from the repo root, or "
+              "`pip install pyserial`.")
+        print("(--dry-run and --list work without it.)")
         return 1
 
-    log.write("-- port open: %s @ %d %s" % (args.port, args.baud,
-                                            args.framing))
+    if not _confirm_checklist(args.port):
+        return 1
+
+    log = Log(args.transcript)
+    print("transcript: %s" % args.transcript)
+    ser = _open_serial(serial, args, log)
+    if ser is None:
+        return 1
+
+    log.write("-- port open: %s @ %d %s" % (args.port, args.baud, args.framing))
     log.write("-- modem lines: %s" % modem_state(ser))
     status = 0
     ran = 0
     try:
         for pid, tier, data, desc in selected:
-            print()
-            label = "MOTION-ADJACENT " if tier == 2 else ""
-            log.write("-- next probe: %s (%stier %d) — %s"
-                      % (pid, label, tier, desc))
-            log.write("--   would send: %s" % fmt_bytes(data))
-            try:
-                answer = input("   Enter=send, s=skip, q=quit > ").strip()
-            except EOFError:
-                answer = "q"
-            if answer == "q":
-                log.write("-- stopped by user before probe %s." % pid)
+            action = _prompt_probe_action(pid, tier, data, desc, log)
+            if action == "quit":
                 break
-            if answer == "s":
-                log.write("-- skipped %s." % pid)
+            if action == "skip":
                 continue
-            if tier == 2:
-                try:
-                    confirm = input('   This probe can command the machine. '
-                                    'Type the probe id ("%s") to confirm: '
-                                    % pid).strip()
-                except EOFError:
-                    confirm = ""
-                if confirm != pid:
-                    log.write("-- not confirmed; skipped %s." % pid)
-                    continue
-
-            ser.reset_input_buffer()
-            log.write("-- modem before: %s" % modem_state(ser))
-            ser.write(data)
-            ser.flush()
-            log.write("TX %s" % fmt_bytes(data))
-            resp = collect_response(ser, log, args.timeout)
-            log.write("-- modem after:  %s" % modem_state(ser))
-            if resp:
-                log.write("-- probe %s: %d byte(s) received." % (pid,
-                                                                 len(resp)))
-            else:
-                log.write("-- probe %s: silence (%.1fs)." % (pid,
-                                                             args.timeout))
+            _send_probe(ser, pid, data, args, log)
             ran += 1
-            time.sleep(args.settle)
     except KeyboardInterrupt:
         log.write("-- Ctrl-C: sending advisory stop (0x18) and closing.")
         try:

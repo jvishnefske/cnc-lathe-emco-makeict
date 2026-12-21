@@ -62,7 +62,7 @@ export class ProgramPane {
     const diaEl = q<HTMLInputElement>("dia");
     const lenEl = q<HTMLInputElement>("len");
     const stockChanged = () =>
-      this.cb.onStockChange(parseFloat(diaEl.value) || 14, parseFloat(lenEl.value) || 60);
+      this.cb.onStockChange(Number.parseFloat(diaEl.value) || 14, Number.parseFloat(lenEl.value) || 60);
     diaEl.addEventListener("change", stockChanged);
     lenEl.addEventListener("change", stockChanged);
   }

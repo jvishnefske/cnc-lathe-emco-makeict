@@ -156,6 +156,133 @@ def _words(code):
     return out
 
 
+class _PreflightState(object):
+    def __init__(self, belt, machine):
+        self.belt = belt
+        self.machine = machine
+        self.findings = []
+        self.diameter = False
+        self.metric_seen = False
+        self.css = False
+        self.spindle_on = False
+        self.s_active = 0.0
+        self.seen_motion = False
+        self.retracted = False       # X is known to be fully retracted
+        self.last_motion = None      # (line, is_g53, x, z, x_full) of the last motion line
+        self.in_sub = False
+
+    def check_header(self, lines):
+        # House style: a header that says what stock and tools the program wants.
+        header = " ".join(l for l in lines[:40] if l.strip().startswith("(")).upper()
+        for need in ("STOCK", "TOOL"):
+            if need not in header:
+                self.findings.append(Finding(1, WARNING,
+                    "No '{}' in the header comment — say what the program expects "
+                    "so the operator can check the setup (doc 40 §10.2)".format(need.title())))
+
+    def _update_modal(self, n, gs):
+        if 21 in gs:
+            self.metric_seen = True
+        if 20 in gs:
+            self.findings.append(Finding(n, WARNING, "G20 inches — house style is millimetres (G21)"))
+        if 7 in gs:
+            self.diameter = True
+        if 8 in gs:
+            self.diameter = False
+        if 96 in gs:
+            self.css = True
+        if 97 in gs:
+            self.css = False
+
+    def _update_spindle(self, n, gs, ms, vals):
+        if "S" in vals:
+            self.s_active = vals["S"]
+            if not self.css and self.s_active > 0:
+                lo, hi = BELT_RANGES[self.belt]
+                if not lo <= self.s_active <= hi:
+                    self.findings.append(Finding(n, ERROR,
+                        "S{:g} is outside belt {} ({}–{} rpm)".format(self.s_active, self.belt, lo, hi)))
+        if 3 in ms or 4 in ms:
+            self.spindle_on = True
+        if 5 in ms or 2 in ms or 30 in ms:
+            self.spindle_on = False
+        if (set(gs) & {33, 33.1, 76}) and self.s_active > THREADING_MAX_RPM:
+            self.findings.append(Finding(n, ERROR,
+                "Threading with S{:g} — the limit is {} rpm".format(self.s_active, THREADING_MAX_RPM)))
+
+    def _check_tool_change(self, n, ms):
+        if 6 not in ms:
+            return
+        if self.spindle_on:
+            self.findings.append(Finding(n, ERROR,
+                "Tool change with the spindle running — M5 first (doc 40 §8)"))
+        if not self.retracted and not self.machine.tool_change_retracts:
+            self.findings.append(Finding(n, ERROR,
+                "Tool change without a full X retract — the turret sweeps a wide circle (doc 40 §8)"))
+
+    def _check_first_move(self, n, g53, vals, x_retract_value):
+        if g53 and "X" in vals and vals["X"] >= x_retract_value - _TOL:
+            return
+        hint = "G53 G0 X{:g}".format(x_retract_value)
+        half_retract = (self.diameter and g53 and "X" in vals
+                        and abs(vals["X"] - self.machine.x_retract) < _TOL)
+        if half_retract:
+            msg = ("First move retracts only half way: under G7 an X value is a "
+                   "diameter, so the full retract is {}".format(hint))
+        else:
+            msg = "First move is not a full X retract — open with {} (doc 50 §8)".format(hint)
+        self.findings.append(Finding(n, ERROR, msg))
+
+    def _check_motion(self, n, gs, vals):
+        has_motion_axis = "X" in vals or "Z" in vals
+        moves = has_motion_axis and not (set(gs) & {10, 28, 30, 92, 43, 43.1})
+        if not moves or self.in_sub:
+            return
+        g53 = 53 in gs
+        x_retract_value = self.machine.x_retract * (2 if self.diameter else 1)
+        if not self.seen_motion:
+            self.seen_motion = True
+            self._check_first_move(n, g53, vals, x_retract_value)
+        if "X" in vals:
+            self.retracted = g53 and vals["X"] >= x_retract_value - _TOL
+        self.last_motion = (n, g53, vals.get("X"), vals.get("Z"), x_retract_value)
+
+    def feed_line(self, n, raw):
+        code = _code_part(raw)
+        if not code:
+            return
+        if _OWORD.match(code):
+            # Subroutine bodies run wherever they are called from; their
+            # moves are not "the first move of the program".
+            if "ENDSUB" in code:
+                self.in_sub = False
+            elif "SUB" in code.split():
+                self.in_sub = True
+            return
+        words = _words(code)
+        gs = [v for l, v in words if l == "G"]
+        ms = [v for l, v in words if l == "M"]
+        vals = {l: v for l, v in words if l not in "GM"}
+        self._update_modal(n, gs)
+        self._update_spindle(n, gs, ms, vals)
+        self._check_tool_change(n, ms)
+        self._check_motion(n, gs, vals)
+
+    def finish(self):
+        if not self.metric_seen:
+            self.findings.append(Finding(1, WARNING, "No G21 — state millimetres explicitly (doc 50 §8)"))
+        if self.last_motion is not None:
+            n, g53, x, z, x_full = self.last_motion
+            parked = (g53 and x is not None and x >= x_full - _TOL
+                      and z is not None and abs(z - self.machine.z_park) < _TOL)
+            if not parked:
+                self.findings.append(Finding(n, WARNING,
+                    "Program does not finish at G53 G0 X{:g} Z{:g} — leave the machine clear "
+                    "for the next person (doc 50 §8)".format(x_full, self.machine.z_park)))
+        self.findings.sort(key=lambda f: (f.line, f.severity != ERROR))
+        return self.findings
+
+
 def preflight(text, belt, machine):
     """Scan a program for the mistakes the docs single out.
 
@@ -164,117 +291,12 @@ def preflight(text, belt, machine):
     X = 2 * x_retract, and `G53 G0 X48` only retracts half way
     (gcode/tutorial-part.ngc explains this at length).
     """
-    findings = []
+    state = _PreflightState(belt, machine)
     lines = text.splitlines()
-
-    # House style: a header that says what stock and tools the program wants.
-    header = " ".join(l for l in lines[:40] if l.strip().startswith("(")).upper()
-    for need in ("STOCK", "TOOL"):
-        if need not in header:
-            findings.append(Finding(1, WARNING,
-                "No '{}' in the header comment — say what the program expects "
-                "so the operator can check the setup (doc 40 §10.2)".format(need.title())))
-
-    diameter = False
-    metric_seen = False
-    css = False
-    spindle_on = False
-    s_active = 0.0
-    seen_motion = False
-    retracted = False       # X is known to be fully retracted
-    last_motion = None      # (line, is_g53, x, z) of the last motion line
-    in_sub = False
-
+    state.check_header(lines)
     for n, raw in enumerate(lines, 1):
-        code = _code_part(raw)
-        if not code:
-            continue
-        if _OWORD.match(code):
-            # Subroutine bodies run wherever they are called from; their
-            # moves are not "the first move of the program".
-            if "ENDSUB" in code:
-                in_sub = False
-            elif "SUB" in code.split():
-                in_sub = True
-            continue
-
-        words = _words(code)
-        gs = [v for l, v in words if l == "G"]
-        ms = [v for l, v in words if l == "M"]
-        vals = {l: v for l, v in words if l not in "GM"}
-
-        if 21 in gs:
-            metric_seen = True
-        if 20 in gs:
-            findings.append(Finding(n, WARNING, "G20 inches — house style is millimetres (G21)"))
-        if 7 in gs:
-            diameter = True
-        if 8 in gs:
-            diameter = False
-        if 96 in gs:
-            css = True
-        if 97 in gs:
-            css = False
-
-        if "S" in vals:
-            s_active = vals["S"]
-            if not css and s_active > 0:
-                lo, hi = BELT_RANGES[belt]
-                if not lo <= s_active <= hi:
-                    findings.append(Finding(n, ERROR,
-                        "S{:g} is outside belt {} ({}–{} rpm)".format(s_active, belt, lo, hi)))
-
-        if 3 in ms or 4 in ms:
-            spindle_on = True
-        if 5 in ms or 2 in ms or 30 in ms:
-            spindle_on = False
-
-        if 33 in gs or 33.1 in gs or 76 in gs:
-            if s_active > THREADING_MAX_RPM:
-                findings.append(Finding(n, ERROR,
-                    "Threading with S{:g} — the limit is {} rpm".format(s_active, THREADING_MAX_RPM)))
-
-        if 6 in ms:
-            if spindle_on:
-                findings.append(Finding(n, ERROR,
-                    "Tool change with the spindle running — M5 first (doc 40 §8)"))
-            if not retracted and not machine.tool_change_retracts:
-                findings.append(Finding(n, ERROR,
-                    "Tool change without a full X retract — the turret sweeps a wide circle (doc 40 §8)"))
-
-        has_motion_axis = "X" in vals or "Z" in vals
-        moves = has_motion_axis and not (set(gs) & {10, 28, 30, 92, 43, 43.1})
-        if moves and not in_sub:
-            g53 = 53 in gs
-            x_retract_value = machine.x_retract * (2 if diameter else 1)
-            if not seen_motion:
-                seen_motion = True
-                if not (g53 and "X" in vals and vals["X"] >= x_retract_value - _TOL):
-                    hint = "G53 G0 X{:g}".format(x_retract_value)
-                    if diameter and g53 and "X" in vals and abs(vals["X"] - machine.x_retract) < _TOL:
-                        msg = ("First move retracts only half way: under G7 an X value is a "
-                               "diameter, so the full retract is {}".format(hint))
-                    else:
-                        msg = "First move is not a full X retract — open with {} (doc 50 §8)".format(hint)
-                    findings.append(Finding(n, ERROR, msg))
-            if "X" in vals:
-                retracted = g53 and vals["X"] >= x_retract_value - _TOL
-            last_motion = (n, g53, vals.get("X"), vals.get("Z"), x_retract_value)
-
-    if not metric_seen:
-        findings.append(Finding(1, WARNING, "No G21 — state millimetres explicitly (doc 50 §8)"))
-
-    if last_motion is not None:
-        n, g53, x, z, x_full = last_motion
-        parked = (g53 and x is not None and x >= x_full - _TOL
-                  and z is not None and abs(z - machine.z_park) < _TOL)
-        if not parked:
-            findings.append(Finding(n, WARNING,
-                "Program does not finish at G53 G0 X{:g} Z{:g} — leave the machine clear "
-                "for the next person (doc 50 §8)".format(x_full, machine.z_park)))
-
-    findings.sort(key=lambda f: (f.line, f.severity != ERROR))
-    return findings
+        state.feed_line(n, raw)
+    return state.finish()
 
 
 # -----------------------------------------------------------------------------

@@ -436,7 +436,7 @@ def capture_arg(parser, flag, path):
                      % (flag, e))
 
 
-def main(argv=None):
+def _build_parser():
     parser = argparse.ArgumentParser(
         description="Decode the RS-485 bridge's framed record port.",
         epilog="Log every session in docs/30-serial-protocol.md §8, including "
@@ -454,6 +454,33 @@ def main(argv=None):
     parser.add_argument("--relative", action="store_true",
                         help="print times from the first record rather than "
                              "from the bridge's power-up")
+    return parser
+
+
+def _stream_port(args, decoder, raw, show):
+    handle = open_port(args.port, args.baud)
+    print(f"listening on {args.port}; Ctrl-C to stop", file=sys.stderr)
+    deadline = time.monotonic() + args.seconds if args.seconds else None
+    while deadline is None or time.monotonic() < deadline:
+        chunk = handle.read(4096)
+        if not chunk:
+            continue
+        if raw:
+            raw.write(chunk)
+            raw.flush()
+        show(decoder.feed(chunk))
+
+
+def _show_records(records, first_ref, relative, new):
+    for record in new:
+        if first_ref[0] is None:
+            first_ref[0] = record.micros_abs
+        records.append(record)
+        print(render(record, first_ref[0] if relative else None), flush=True)
+
+
+def main(argv=None):
+    parser = _build_parser()
     args = parser.parse_args(argv)
     # Capture files are read and written under the working directory only:
     # not through '..', an absolute path elsewhere or a symlink out of it.
@@ -465,32 +492,16 @@ def main(argv=None):
 
     decoder = Decoder()
     records = []
-    first = None
+    first_ref = [None]
     raw = open(confine(args.raw, os.getcwd()), "wb") if args.raw else None
-
-    def show(new):
-        nonlocal first
-        for record in new:
-            if first is None:
-                first = record.micros_abs
-            records.append(record)
-            print(render(record, first if args.relative else None), flush=True)
+    show = lambda new: _show_records(records, first_ref, args.relative, new)
 
     try:
         if args.replay:
             with open(confine(args.replay, os.getcwd()), "rb") as handle:
                 show(decoder.feed(handle.read()))
         else:
-            handle = open_port(args.port, args.baud)
-            print(f"listening on {args.port}; Ctrl-C to stop", file=sys.stderr)
-            deadline = time.monotonic() + args.seconds if args.seconds else None
-            while deadline is None or time.monotonic() < deadline:
-                chunk = handle.read(4096)
-                if chunk:
-                    if raw:
-                        raw.write(chunk)
-                        raw.flush()
-                    show(decoder.feed(chunk))
+            _stream_port(args, decoder, raw, show)
     except KeyboardInterrupt:
         print(file=sys.stderr)
     finally:

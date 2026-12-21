@@ -120,7 +120,7 @@ export class MockVirtualMachine implements VirtualMachineApi {
     }
     // A bare '!' (abort) may arrive without a terminator.
     if (this.rxBuf.includes("!")) {
-      this.rxBuf = this.rxBuf.replace(/!/g, "");
+      this.rxBuf = this.rxBuf.replaceAll("!", "");
       this.handleAbort();
     }
 
@@ -284,22 +284,7 @@ export class MockSession implements SessionApi {
     };
   }
 
-  tick(nowMs: number, rx: Uint8Array): Step {
-    const dt = this.lastMs === null ? 0 : Math.max(0, nowMs - this.lastMs);
-    this.lastMs = nowMs;
-    const events: SessionEvent[] = [];
-    const tx: number[] = [];
-
-    if (rx.length > 0) {
-      events.push({ kind: "raw", dir: "rx", bytes: rx.slice(), atMs: nowMs });
-      this.rxBuf += decoder.decode(rx);
-    }
-
-    for (const cmd of this.commands.splice(0)) {
-      this.applyCommand(cmd, nowMs, tx, events);
-    }
-
-    // Consume machine responses.
+  private consumeRxResponses(nowMs: number, events: SessionEvent[]): void {
     let idx: number;
     while ((idx = this.rxBuf.search(/[\r\n]/)) >= 0) {
       const lineText = this.rxBuf.slice(0, idx).trim();
@@ -317,12 +302,9 @@ export class MockSession implements SessionApi {
         this.sim.paused = true;
       }
     }
+  }
 
-    // Advance the local motion model.
-    if (this.run !== "alarm" && this.run !== "hold") {
-      this.sim.advance(dt);
-    }
-
+  private retireAckedBlocks(nowMs: number, events: SessionEvent[]): void {
     // Retire acknowledged blocks. In dry-run there is no wire, so a block is
     // "acked" as soon as its motion completes locally.
     while (this.sentQueue.length > 0) {
@@ -337,15 +319,12 @@ export class MockSession implements SessionApi {
         this.setRun("hold", nowMs, events);
       }
     }
+  }
 
-    // Homing completes when its motion does.
-    if (this.run === "homing" && this.sim.idle && this.sentQueue.length === 0) {
-      this.homed = true;
-      this.setRun("idle", nowMs, events);
-    }
-
+  private feedWire(nowMs: number, tx: number[], events: SessionEvent[]): void {
     // Feed the wire: at most one outstanding block.
-    if (this.run === "running" && this.sentQueue.length === 0) {
+    if (this.sentQueue.length > 0) return;
+    if (this.run === "running") {
       const next = this.blockQueue.shift();
       if (next !== undefined) {
         this.sendLine(this.program!.line(next), next, nowMs, tx, events);
@@ -353,11 +332,46 @@ export class MockSession implements SessionApi {
         this.programActive = false;
         this.setRun("idle", nowMs, events);
       }
-    } else if (this.run === "idle" && !this.programActive && this.sentQueue.length === 0) {
+      return;
+    }
+    if (this.run === "idle" && !this.programActive) {
       // MDI / jog issue lines while idle.
       const text = this.mdiText.shift();
       if (text !== undefined) this.sendLine(text, -1, nowMs, tx, events);
     }
+  }
+
+  tick(nowMs: number, rx: Uint8Array): Step {
+    const dt = this.lastMs === null ? 0 : Math.max(0, nowMs - this.lastMs);
+    this.lastMs = nowMs;
+    const events: SessionEvent[] = [];
+    const tx: number[] = [];
+
+    if (rx.length > 0) {
+      events.push({ kind: "raw", dir: "rx", bytes: rx.slice(), atMs: nowMs });
+      this.rxBuf += decoder.decode(rx);
+    }
+
+    for (const cmd of this.commands.splice(0)) {
+      this.applyCommand(cmd, nowMs, tx, events);
+    }
+
+    this.consumeRxResponses(nowMs, events);
+
+    // Advance the local motion model.
+    if (this.run !== "alarm" && this.run !== "hold") {
+      this.sim.advance(dt);
+    }
+
+    this.retireAckedBlocks(nowMs, events);
+
+    // Homing completes when its motion does.
+    if (this.run === "homing" && this.sim.idle && this.sentQueue.length === 0) {
+      this.homed = true;
+      this.setRun("idle", nowMs, events);
+    }
+
+    this.feedWire(nowMs, tx, events);
 
     const txBytes = new Uint8Array(tx);
     if (txBytes.length > 0) {
@@ -390,6 +404,79 @@ export class MockSession implements SessionApi {
     events.push({ kind: "sent", line: sourceLine, text: text.trim(), atMs: nowMs });
   }
 
+  private applyRunCommand(nowMs: number, events: SessionEvent[]): void {
+    if (!this.program || this.run !== "idle") return;
+    this.blockQueue = [...this.program.parsed.blockLines];
+    this.programActive = true;
+    // Re-seed the live parser at the current physical position.
+    this.live = initialParserState(this.sim.pos.x, this.sim.pos.z);
+    this.setRun("running", nowMs, events);
+  }
+
+  private applyAbortCommand(nowMs: number, tx: number[], events: SessionEvent[]): void {
+    tx.push(0x21); // '!' — best-effort stop; ADVISORY, not a safety function
+    tx.push(0x0d);
+    this.sim.clear();
+    this.sim.paused = false;
+    this.sentQueue = [];
+    this.blockQueue = [];
+    this.mdiText = [];
+    this.programActive = false;
+    this.alarms = [];
+    this.acks = 0; // stale acks must not leak into the next run
+    this.setRun("idle", nowMs, events);
+  }
+
+  private applyJogCommand(cmd: Extract<Command, { kind: "jog" }>): void {
+    if (this.run !== "idle" || !this.sim.idle) return;
+    const target = {
+      x: clamp(
+        this.sim.pos.x + (cmd.axis === "x" ? cmd.deltaMm : 0),
+        this.profile.xMinMm,
+        this.profile.xMaxMm,
+      ),
+      z: clamp(
+        this.sim.pos.z + (cmd.axis === "z" ? cmd.deltaMm : 0),
+        this.profile.zMinMm,
+        this.profile.zMaxMm,
+      ),
+    };
+    const feed = Math.min(cmd.feedMmMin, this.profile.maxFeedMmMin);
+    // One self-contained line; X is emitted as diameter (G7 default).
+    const xWord = (target.x * 2).toFixed(3);
+    const zWord = target.z.toFixed(3);
+    this.mdiText.push(`G90 G1 X${xWord} Z${zWord} F${feed.toFixed(0)}`);
+  }
+
+  private applyMdiCommand(text: string): void {
+    if (this.run !== "idle") return;
+    for (const line of text.split(/\r\n|\r|\n/)) {
+      if (line.trim() !== "") this.mdiText.push(line);
+    }
+  }
+
+  private applyHomeCommand(nowMs: number, tx: number[], events: SessionEvent[]): void {
+    if (this.run !== "idle" && this.run !== "disconnected") return;
+    this.setRun("homing", nowMs, events);
+    this.live = initialParserState(this.sim.pos.x, this.sim.pos.z);
+    this.sim.enqueue([
+      {
+        kind: "rapid",
+        x0: this.sim.pos.x,
+        z0: this.sim.pos.z,
+        x1: this.profile.xMaxMm,
+        z1: this.profile.zMaxMm,
+        line: -1,
+      },
+    ]);
+    this.live.x = this.profile.xMaxMm;
+    this.live.z = this.profile.zMaxMm;
+    if (!this.dryRun) {
+      for (const b of encoder.encode("G28\r")) tx.push(b);
+    }
+    this.sentQueue.push({ line: -1, text: "G28", hasMotion: true });
+  }
+
   private applyCommand(
     cmd: Command,
     nowMs: number,
@@ -397,106 +484,44 @@ export class MockSession implements SessionApi {
     events: SessionEvent[],
   ): void {
     switch (cmd.kind) {
-      case "run": {
-        if (!this.program) break;
-        if (this.run !== "idle") break;
-        this.blockQueue = [...this.program.parsed.blockLines];
-        this.programActive = true;
-        // Re-seed the live parser at the current physical position.
-        this.live = initialParserState(this.sim.pos.x, this.sim.pos.z);
-        this.setRun("running", nowMs, events);
+      case "run":
+        this.applyRunCommand(nowMs, events);
         break;
-      }
-      case "hold": {
+      case "hold":
         if (this.run === "running" || this.run === "homing") {
           this.sim.paused = true;
           this.setRun("hold", nowMs, events);
         }
         break;
-      }
-      case "resume": {
+      case "resume":
         if (this.run === "hold") {
           this.sim.paused = false;
           this.setRun(this.programActive || !this.sim.idle ? "running" : "idle", nowMs, events);
         }
         break;
-      }
-      case "abort": {
-        tx.push(0x21); // '!' — best-effort stop; ADVISORY, not a safety function
-        tx.push(0x0d);
-        this.sim.clear();
-        this.sim.paused = false;
-        this.sentQueue = [];
-        this.blockQueue = [];
-        this.mdiText = [];
-        this.programActive = false;
-        this.alarms = [];
-        this.acks = 0; // stale acks must not leak into the next run
-        this.setRun("idle", nowMs, events);
+      case "abort":
+        this.applyAbortCommand(nowMs, tx, events);
         break;
-      }
       case "singleBlock":
         this.singleBlock = cmd.on;
         break;
       case "dryRun":
         if (this.run === "idle") this.dryRun = cmd.on;
         break;
-      case "jog": {
-        if (this.run !== "idle" || !this.sim.idle) break;
-        const target = {
-          x: clamp(
-            this.sim.pos.x + (cmd.axis === "x" ? cmd.deltaMm : 0),
-            this.profile.xMinMm,
-            this.profile.xMaxMm,
-          ),
-          z: clamp(
-            this.sim.pos.z + (cmd.axis === "z" ? cmd.deltaMm : 0),
-            this.profile.zMinMm,
-            this.profile.zMaxMm,
-          ),
-        };
-        const feed = Math.min(cmd.feedMmMin, this.profile.maxFeedMmMin);
-        // One self-contained line; X is emitted as diameter (G7 default).
-        const xWord = (target.x * 2).toFixed(3);
-        const zWord = target.z.toFixed(3);
-        this.mdiText.push(`G90 G1 X${xWord} Z${zWord} F${feed.toFixed(0)}`);
+      case "jog":
+        this.applyJogCommand(cmd);
         break;
-      }
-      case "mdi": {
-        if (this.run !== "idle") break;
-        for (const line of cmd.text.split(/\r\n|\r|\n/)) {
-          if (line.trim() !== "") this.mdiText.push(line);
-        }
+      case "mdi":
+        this.applyMdiCommand(cmd.text);
         break;
-      }
-      case "setWorkOffset": {
+      case "setWorkOffset":
         // Touch-off semantics: make the current position read `valueMm`.
         if (cmd.axis === "x") this.workOffset.x = this.sim.pos.x - cmd.valueMm;
         else this.workOffset.z = this.sim.pos.z - cmd.valueMm;
         break;
-      }
-      case "home": {
-        if (this.run !== "idle" && this.run !== "disconnected") break;
-        this.setRun("homing", nowMs, events);
-        this.live = initialParserState(this.sim.pos.x, this.sim.pos.z);
-        this.sim.enqueue([
-          {
-            kind: "rapid",
-            x0: this.sim.pos.x,
-            z0: this.sim.pos.z,
-            x1: this.profile.xMaxMm,
-            z1: this.profile.zMaxMm,
-            line: -1,
-          },
-        ]);
-        this.live.x = this.profile.xMaxMm;
-        this.live.z = this.profile.zMaxMm;
-        if (!this.dryRun) {
-          for (const b of encoder.encode("G28\r")) tx.push(b);
-        }
-        this.sentQueue.push({ line: -1, text: "G28", hasMotion: true });
+      case "home":
+        this.applyHomeCommand(nowMs, tx, events);
         break;
-      }
     }
   }
 

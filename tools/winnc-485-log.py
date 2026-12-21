@@ -52,8 +52,22 @@ _FIELDS = re.compile(
     r"^\s+L=\s*(?P<l>\d+)\s+Z=\s*(?P<z>\d+)\s+Q=\s*(?P<q>\d+)\s+"
     r"(?:Code=\s*(?P<code>\d+)=(?P<ch>.?)|FCode=\s*(?P<fcode>\d+) \.\.\s?(?P<name>.*?))\s*$")
 # Up to sixteen hex bytes in groups of four, one or two spaces apart; the
-# ASCII column after them is six or more spaces away, so it never matches.
-_HEX = re.compile(r"^ {4}((?:[0-9A-F]{2} {1,2})*[0-9A-F]{2})(?: {3,}.*)?$")
+# ASCII column after them is six or more spaces away, so splitting on 3+ spaces
+# isolates the hex bytes in linear time without regex backtracking.
+_HEX_CHARS = frozenset("0123456789ABCDEF")
+
+
+def _parse_hex_line(line):
+    if not line.startswith("    "):
+        return None
+    hex_part = line[4:].split("   ", 1)[0]
+    if not hex_part or hex_part[0] == " " or hex_part[-1] == " ":
+        return None
+    tokens = hex_part.replace("  ", " ").split(" ")
+    for tok in tokens:
+        if len(tok) != 2 or tok[0] not in _HEX_CHARS or tok[1] not in _HEX_CHARS:
+            return None
+    return bytes.fromhex(" ".join(tokens))
 
 
 @dataclass
@@ -84,14 +98,29 @@ class LogError(ValueError):
     pass
 
 
+def _parse_body_line(i, line, cur, hexbuf):
+    if cur is None:
+        raise LogError(f"line {i}: text before the first message header: {line!r}")
+    if hexbuf is None:
+        m = _FIELDS.match(line)
+        if not m:
+            raise LogError(f"line {i}: expected the L=/Z=/Q= line: {line!r}")
+        cur["fields"] = m
+        return bytearray()
+    chunk = _parse_hex_line(line)
+    if chunk is None:
+        raise LogError(f"line {i}: expected hex payload: {line!r}")
+    hexbuf += chunk
+    return hexbuf
+
+
 def parse(text):
     """Every message in a recording, in file order. Raises LogError on a line
     it doesn't understand, with its line number, rather than skipping it."""
     messages = []
     cur = None
     hexbuf = None
-    lines = text.splitlines()
-    for i, line in enumerate(lines, 1):
+    for i, line in enumerate(text.splitlines(), 1):
         if not line.strip() or line.startswith("==="):
             continue
         m = _HEADER.match(line)
@@ -101,20 +130,8 @@ def parse(text):
             cur = {"dir": "out" if m["dir"] == "O" else "in",
                    "nr": int(m["nr"]), "t": float(m["t"]), "line": i}
             hexbuf = None
-            continue
-        if cur is None:
-            raise LogError(f"line {i}: text before the first message header: {line!r}")
-        if hexbuf is None:
-            m = _FIELDS.match(line)
-            if not m:
-                raise LogError(f"line {i}: expected the L=/Z=/Q= line: {line!r}")
-            cur["fields"] = m
-            hexbuf = bytearray()
-            continue
-        m = _HEX.match(line)
-        if not m:
-            raise LogError(f"line {i}: expected hex payload: {line!r}")
-        hexbuf += bytes.fromhex(m[1].replace("  ", " "))
+        else:
+            hexbuf = _parse_body_line(i, line, cur, hexbuf)
     if cur is not None:
         _finish(cur, hexbuf, messages)
     return messages

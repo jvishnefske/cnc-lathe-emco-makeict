@@ -62,6 +62,170 @@ fn um(mm: f64) -> i32 {
     (mm * 1000.0).round() as i32
 }
 
+struct Compiler<'a> {
+    limits: &'a Limits,
+    ops: Vec<Op>,
+    lines: Vec<u32>,
+    motion: Vec<Segment>,
+    motion_line: u32,
+    seq: u32,
+    spindle: i32,
+    segments: usize,
+}
+
+impl<'a> Compiler<'a> {
+    fn new(limits: &'a Limits) -> Self {
+        Self {
+            limits,
+            ops: Vec::new(),
+            lines: Vec::new(),
+            motion: Vec::new(),
+            motion_line: 0,
+            seq: 0,
+            spindle: 0,
+            segments: 0,
+        }
+    }
+
+    fn flush_motion(&mut self) {
+        if !self.motion.is_empty() {
+            self.ops.push(Op::Motion(core::mem::take(&mut self.motion)));
+            self.lines.push(self.motion_line);
+        }
+    }
+
+    fn update_spindle(&mut self, n: u32, modal: &ModalState) -> Result<(), CompileError> {
+        let rpm = match modal.spindle {
+            SpindleDir::Cw => modal.spindle_rpm.round() as i32,
+            SpindleDir::Ccw => -(modal.spindle_rpm.round() as i32),
+            SpindleDir::Off => 0,
+        };
+        if rpm == self.spindle {
+            return Ok(());
+        }
+        if rpm.abs() > self.limits.spindle_max_rpm {
+            return Err(err(
+                n,
+                format!(
+                    "S{} is above the machine's {} rpm",
+                    rpm.abs(),
+                    self.limits.spindle_max_rpm
+                ),
+            ));
+        }
+        self.flush_motion();
+        self.ops.push(Op::Spindle(rpm));
+        self.lines.push(n);
+        self.spindle = rpm;
+        Ok(())
+    }
+
+    fn apply_tool_change(&mut self, n: u32, t: u32) -> Result<(), CompileError> {
+        if t == 0 || t > u32::from(self.limits.turret_stations) {
+            return Err(err(
+                n,
+                format!(
+                    "T{t}: the turret has stations 1 to {}",
+                    self.limits.turret_stations
+                ),
+            ));
+        }
+        self.flush_motion();
+        self.ops.push(Op::Index(t as u8));
+        self.lines.push(n);
+        Ok(())
+    }
+
+    fn push_segment(
+        &mut self,
+        n: u32,
+        x_mm: f64,
+        z_mm: f64,
+        feed: u32,
+        flags: u8,
+    ) -> Result<(), CompileError> {
+        let (x, z) = (um(x_mm), um(z_mm));
+        if !self.limits.contains(x, z) {
+            return Err(err(
+                n,
+                format!("X{:.3} Z{:.3} (machine) is outside the travel", x_mm, z_mm),
+            ));
+        }
+        self.seq += 1;
+        self.segments += 1;
+        self.motion.push(Segment {
+            seq: self.seq,
+            x_um: x,
+            z_um: z,
+            feed,
+            flags,
+        });
+        Ok(())
+    }
+
+    fn checked_feed_um_s(&self, n: u32, feed_mm_min: f64) -> Result<u32, CompileError> {
+        let f = ((feed_mm_min * 1000.0 / 60.0).round() as u32).max(1);
+        if f > self.limits.max_feed_um_s {
+            return Err(err(
+                n,
+                format!("F{feed_mm_min:.0} mm/min is above the machine's maximum"),
+            ));
+        }
+        Ok(f)
+    }
+
+    fn emit_motion(
+        &mut self,
+        n: u32,
+        mv: &emco_sender_core::gcode::MotionCmd,
+    ) -> Result<(), CompileError> {
+        if self.motion.is_empty() {
+            self.motion_line = n;
+        }
+        match mv.kind {
+            MoveKind::Rapid => self.push_segment(n, mv.x1, mv.z1, 0, Segment::RAPID),
+            MoveKind::Feed => {
+                let f = self.checked_feed_um_s(n, mv.feed_mm_min)?;
+                self.push_segment(n, mv.x1, mv.z1, f, 0)
+            }
+            MoveKind::Thread => {
+                if self.spindle == 0 {
+                    return Err(err(n, "a thread with the spindle stopped"));
+                }
+                if self.spindle.abs() > self.limits.threading_max_rpm {
+                    return Err(err(
+                        n,
+                        format!(
+                            "threading at {} rpm: the limit is {}",
+                            self.spindle.abs(),
+                            self.limits.threading_max_rpm
+                        ),
+                    ));
+                }
+                let per_rev =
+                    (mv.feed_mm_min / f64::from(self.spindle.abs()) * 1000.0).round() as u32;
+                self.push_segment(n, mv.x1, mv.z1, per_rev, Segment::SYNC)
+            }
+            MoveKind::Arc { .. } => {
+                let f = self.checked_feed_um_s(n, mv.feed_mm_min)?;
+                let steps = chords(mv);
+                for i in 1..=steps {
+                    let (x, z) = point_along(
+                        mv.kind,
+                        mv.x0,
+                        mv.z0,
+                        mv.x1,
+                        mv.z1,
+                        f64::from(i) / f64::from(steps),
+                    );
+                    self.push_segment(n, x, z, f, 0)?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
 /// Compiles `text` for a machine with `limits`, its work zero at
 /// `(g54_x_mm, g54_z_mm)` (machine coordinates).
 pub fn compile(
@@ -72,20 +236,7 @@ pub fn compile(
 ) -> Result<Compiled, CompileError> {
     let mut diags: Vec<Diagnostic> = Vec::new();
     let mut modal = ModalState::with_work_offset(g54_x_mm, g54_z_mm);
-    let mut ops: Vec<Op> = Vec::new();
-    let mut lines = Vec::new();
-    let mut motion: Vec<Segment> = Vec::new();
-    let mut motion_line = 0;
-    let mut seq = 0u32;
-    let mut spindle = 0i32;
-    let mut segments = 0;
-    let flush_motion =
-        |ops: &mut Vec<Op>, lines: &mut Vec<u32>, motion: &mut Vec<Segment>, line: u32| {
-            if !motion.is_empty() {
-                ops.push(Op::Motion(core::mem::take(motion)));
-                lines.push(line);
-            }
-        };
+    let mut compiler = Compiler::new(limits);
     for (n, raw) in text.lines().enumerate() {
         let n = n as u32;
         let Some(block) = lex_line(raw, n, &mut diags) else {
@@ -95,138 +246,26 @@ pub fn compile(
         if let Some(d) = diags.iter().find(|d| d.severity == Severity::Error) {
             return Err(err(d.line, d.message.clone()));
         }
-        let rpm = match modal.spindle {
-            SpindleDir::Cw => modal.spindle_rpm.round() as i32,
-            SpindleDir::Ccw => -(modal.spindle_rpm.round() as i32),
-            SpindleDir::Off => 0,
-        };
-        if rpm != spindle {
-            if rpm.abs() > limits.spindle_max_rpm {
-                return Err(err(
-                    n,
-                    format!(
-                        "S{} is above the machine's {} rpm",
-                        rpm.abs(),
-                        limits.spindle_max_rpm
-                    ),
-                ));
-            }
-            flush_motion(&mut ops, &mut lines, &mut motion, motion_line);
-            ops.push(Op::Spindle(rpm));
-            lines.push(n);
-            spindle = rpm;
-        }
+        compiler.update_spindle(n, &modal)?;
         if let Some(t) = fx.tool_change {
-            if t == 0 || t > u32::from(limits.turret_stations) {
-                return Err(err(
-                    n,
-                    format!(
-                        "T{t}: the turret has stations 1 to {}",
-                        limits.turret_stations
-                    ),
-                ));
-            }
-            flush_motion(&mut ops, &mut lines, &mut motion, motion_line);
-            ops.push(Op::Index(t as u8));
-            lines.push(n);
+            compiler.apply_tool_change(n, t)?;
         }
-        if let Some(mv) = fx.motion {
-            if motion.is_empty() {
-                motion_line = n;
-            }
-            let mut push =
-                |x_mm: f64, z_mm: f64, feed: u32, flags: u8| -> Result<(), CompileError> {
-                    let (x, z) = (um(x_mm), um(z_mm));
-                    if !limits.contains(x, z) {
-                        return Err(err(
-                            n,
-                            format!("X{:.3} Z{:.3} (machine) is outside the travel", x_mm, z_mm),
-                        ));
-                    }
-                    seq += 1;
-                    segments += 1;
-                    motion.push(Segment {
-                        seq,
-                        x_um: x,
-                        z_um: z,
-                        feed,
-                        flags,
-                    });
-                    Ok(())
-                };
-            let per_s = |mm_min: f64| ((mm_min * 1000.0 / 60.0).round() as u32).max(1);
-            match mv.kind {
-                MoveKind::Rapid => push(mv.x1, mv.z1, 0, Segment::RAPID)?,
-                MoveKind::Feed => {
-                    let f = per_s(mv.feed_mm_min);
-                    if f > limits.max_feed_um_s {
-                        return Err(err(
-                            n,
-                            format!(
-                                "F{:.0} mm/min is above the machine's maximum",
-                                mv.feed_mm_min
-                            ),
-                        ));
-                    }
-                    push(mv.x1, mv.z1, f, 0)?
-                }
-                MoveKind::Thread => {
-                    if spindle == 0 {
-                        return Err(err(n, "a thread with the spindle stopped"));
-                    }
-                    if spindle.abs() > limits.threading_max_rpm {
-                        return Err(err(
-                            n,
-                            format!(
-                                "threading at {} rpm: the limit is {}",
-                                spindle.abs(),
-                                limits.threading_max_rpm
-                            ),
-                        ));
-                    }
-                    let per_rev =
-                        (mv.feed_mm_min / f64::from(spindle.abs()) * 1000.0).round() as u32;
-                    push(mv.x1, mv.z1, per_rev, Segment::SYNC)?
-                }
-                MoveKind::Arc { .. } => {
-                    let f = per_s(mv.feed_mm_min);
-                    if f > limits.max_feed_um_s {
-                        return Err(err(
-                            n,
-                            format!(
-                                "F{:.0} mm/min is above the machine's maximum",
-                                mv.feed_mm_min
-                            ),
-                        ));
-                    }
-                    let steps = chords(&mv);
-                    for i in 1..=steps {
-                        let (x, z) = point_along(
-                            mv.kind,
-                            mv.x0,
-                            mv.z0,
-                            mv.x1,
-                            mv.z1,
-                            f64::from(i) / f64::from(steps),
-                        );
-                        push(x, z, f, 0)?;
-                    }
-                }
-            }
+        if let Some(ref mv) = fx.motion {
+            compiler.emit_motion(n, mv)?;
         }
         if fx.end_of_program {
             break;
         }
     }
-    flush_motion(&mut ops, &mut lines, &mut motion, motion_line);
-    if spindle != 0 {
-        ops.push(Op::Spindle(0));
-        lines.push(text.lines().count() as u32);
+    compiler.flush_motion();
+    if compiler.spindle != 0 {
+        compiler.ops.push(Op::Spindle(0));
+        compiler.lines.push(text.lines().count() as u32);
     }
     Ok(Compiled {
-        ops,
-        lines,
-        segments,
+        ops: compiler.ops,
+        lines: compiler.lines,
+        segments: compiler.segments,
     })
 }
 

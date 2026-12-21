@@ -120,21 +120,13 @@ fn colour(kind: SegKind) -> Color32 {
     }
 }
 
-/// Draws the view. `tool` is the tool tip in work coordinates (z, x radius);
-/// `current_line` is the 0-based line executing.
-pub fn show(
-    ui: &mut egui::Ui,
+fn handle_view_input(
+    ui: &egui::Ui,
+    resp: &egui::Response,
+    rect: Rect,
     view: &mut ToolpathView,
     backplot: Option<&Backplot>,
-    tool: Option<(f64, f64)>,
-    current_line: Option<usize>,
 ) {
-    let size = ui.available_size().max(Vec2::new(200.0, 160.0));
-    let (resp, painter) = ui.allocate_painter(size, Sense::click_and_drag());
-    let rect = resp.rect;
-    let visuals = ui.visuals();
-    painter.rect_filled(rect, 4.0, visuals.extreme_bg_color);
-
     if let Some(bp) = backplot {
         if view.fit_pending && !bp.segments.is_empty() {
             view.fit(rect, &bp.bounds);
@@ -155,6 +147,53 @@ pub fn show(
             view.zoom_about(rect, p, f64::from((scroll / 200.0).exp()));
         }
     }
+}
+
+fn draw_backplot_segments(
+    painter: &egui::Painter,
+    rect: Rect,
+    view: &ToolpathView,
+    bp: &Backplot,
+    current_line: Option<usize>,
+) {
+    for mirrored in [true, false] {
+        for seg in &bp.segments {
+            let pts: Vec<Pos2> = segment_points(seg, view.scale, 4.0)
+                .into_iter()
+                .map(|(z, x)| view.to_screen(rect, z, if mirrored { -x } else { x }))
+                .collect();
+            let hot = current_line == Some(seg.line as usize) && !mirrored;
+            let mut c = colour(seg.kind);
+            if mirrored {
+                c = c.gamma_multiply(0.3);
+            }
+            let width = if hot { 3.0_f32 } else { 1.5_f32 };
+            let stroke = Stroke::new(width, if hot { Color32::YELLOW } else { c });
+            if seg.kind == SegKind::Rapid {
+                painter.extend(Shape::dashed_line(&pts, stroke, 5.0, 4.0));
+            } else {
+                painter.add(Shape::line(pts, stroke));
+            }
+        }
+    }
+}
+
+/// Draws the view. `tool` is the tool tip in work coordinates (z, x radius);
+/// `current_line` is the 0-based line executing.
+pub fn show(
+    ui: &mut egui::Ui,
+    view: &mut ToolpathView,
+    backplot: Option<&Backplot>,
+    tool: Option<(f64, f64)>,
+    current_line: Option<usize>,
+) {
+    let size = ui.available_size().max(Vec2::new(200.0, 160.0));
+    let (resp, painter) = ui.allocate_painter(size, Sense::click_and_drag());
+    let rect = resp.rect;
+    let visuals = ui.visuals();
+    painter.rect_filled(rect, 4.0, visuals.extreme_bg_color);
+
+    handle_view_input(ui, &resp, rect, view, backplot);
 
     let painter = painter.with_clip_rect(rect);
     let axis = Stroke::new(1.0_f32, visuals.weak_text_color());
@@ -176,26 +215,7 @@ pub fn show(
     }
 
     if let Some(bp) = backplot {
-        for mirrored in [true, false] {
-            for seg in &bp.segments {
-                let pts: Vec<Pos2> = segment_points(seg, view.scale, 4.0)
-                    .into_iter()
-                    .map(|(z, x)| view.to_screen(rect, z, if mirrored { -x } else { x }))
-                    .collect();
-                let hot = current_line == Some(seg.line as usize) && !mirrored;
-                let mut c = colour(seg.kind);
-                if mirrored {
-                    c = c.gamma_multiply(0.3);
-                }
-                let width = if hot { 3.0_f32 } else { 1.5_f32 };
-                let stroke = Stroke::new(width, if hot { Color32::YELLOW } else { c });
-                if seg.kind == SegKind::Rapid {
-                    painter.extend(Shape::dashed_line(&pts, stroke, 5.0, 4.0));
-                } else {
-                    painter.add(Shape::line(pts, stroke));
-                }
-            }
-        }
+        draw_backplot_segments(&painter, rect, view, bp, current_line);
     }
 
     if let Some((z, x)) = tool {

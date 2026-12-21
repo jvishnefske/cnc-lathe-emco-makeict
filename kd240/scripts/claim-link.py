@@ -214,25 +214,28 @@ class Link:
             except BlockingIOError:
                 pass
 
+    def _poll_once(self):
+        rd = [self.master, self.listener]
+        wr = []
+        if self.client is not None:
+            rd.append(self.client)
+            if self.to_client:
+                wr.append(self.client)
+        if self.to_node:
+            wr.append(self.master)
+        r, w, _ = select.select(rd, wr, [])
+        if self.master in r:
+            self.from_node()
+        if self.listener in r:
+            self.accept()
+        if self.client is not None and self.client in r:
+            self.from_client()
+        if w or self.to_client or self.to_node:
+            self.flush()
+
     def run(self):
         while True:
-            rd = [self.master, self.listener]
-            wr = []
-            if self.client is not None:
-                rd.append(self.client)
-                if self.to_client:
-                    wr.append(self.client)
-            if self.to_node:
-                wr.append(self.master)
-            r, w, _ = select.select(rd, wr, [])
-            if self.master in r:
-                self.from_node()
-            if self.listener in r:
-                self.accept()
-            if self.client is not None and self.client in r:
-                self.from_client()
-            if w or self.to_client or self.to_node:
-                self.flush()
+            self._poll_once()
 
     def close(self):
         for p in (self.sock_path, self.tty_path):

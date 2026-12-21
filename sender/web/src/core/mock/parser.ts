@@ -90,7 +90,7 @@ export function tokenizeLine(
           i++;
           continue;
         }
-        words.push({ letter: c.toUpperCase(), value: parseFloat(m[1]), column: i });
+        words.push({ letter: c.toUpperCase(), value: Number.parseFloat(m[1]), column: i });
         i = re.lastIndex;
         continue;
       }
@@ -141,6 +141,244 @@ function setModal(state: ParserState, group: string[], code: string): void {
   state.modal.push(code);
 }
 
+type LineAccumulator = {
+  sawAxisWord: boolean;
+  targetX: number;
+  targetZ: number;
+  iOfs: number | undefined;
+  kOfs: number | undefined;
+  rArc: number | undefined;
+  lineMotion: number;
+};
+
+function applyGWord(
+  w: Word,
+  lineNo: number,
+  state: ParserState,
+  acc: LineAccumulator,
+  diagnostics: Diagnostic[],
+): void {
+  const g = Math.round(w.value * 10) / 10;
+  if (!SUPPORTED_G.has(g)) {
+    diagnostics.push({
+      line: lineNo,
+      column: w.column,
+      severity: "warning",
+      message: `G${g} not supported by the simulator; ignored`,
+    });
+    return;
+  }
+  switch (g) {
+    case 0:
+    case 1:
+    case 2:
+    case 3:
+    case 33:
+      acc.lineMotion = g;
+      state.motionModal = g;
+      setModal(state, ["G0", "G1", "G2", "G3", "G33"], `G${g}`);
+      break;
+    case 20:
+    case 21:
+      state.unitScale = g === 20 ? 25.4 : 1;
+      setModal(state, ["G20", "G21"], `G${g}`);
+      break;
+    case 90:
+    case 91:
+      state.absolute = g === 90;
+      setModal(state, ["G90", "G91"], `G${g}`);
+      break;
+    case 7:
+    case 8:
+      state.diameterMode = g === 7;
+      setModal(state, ["G7", "G8"], `G${g}`);
+      break;
+    case 94:
+    case 95:
+      setModal(state, ["G94", "G95"], `G${g}`);
+      if (g === 95) {
+        diagnostics.push({
+          line: lineNo,
+          column: w.column,
+          severity: "warning",
+          message: "G95 feed-per-rev: simulator treats F as mm/min",
+        });
+      }
+      break;
+    case 96:
+    case 97:
+      setModal(state, ["G96", "G97"], `G${g}`);
+      break;
+    default:
+      break;
+  }
+}
+
+function applyMWord(
+  w: Word,
+  lineNo: number,
+  state: ParserState,
+  diagnostics: Diagnostic[],
+): void {
+  const m = Math.round(w.value);
+  if (!SUPPORTED_M.has(m)) {
+    diagnostics.push({
+      line: lineNo,
+      column: w.column,
+      severity: "warning",
+      message: `M${m} not supported by the simulator; ignored`,
+    });
+    return;
+  }
+  if (m === 3 || m === 4) state.spindleOn = true;
+  if (m === 5 || m === 2 || m === 30) state.spindleOn = false;
+}
+
+function applyAxisWord(letter: string, v: number, state: ParserState, acc: LineAccumulator): boolean {
+  const raw = v * state.unitScale;
+  if (letter === "X") {
+    const r = state.diameterMode ? raw / 2 : raw;
+    acc.targetX = state.absolute ? r : state.x + r;
+    acc.sawAxisWord = true;
+    return true;
+  }
+  if (letter === "U") {
+    acc.targetX = state.x + (state.diameterMode ? raw / 2 : raw);
+    acc.sawAxisWord = true;
+    return true;
+  }
+  if (letter === "Z") {
+    acc.targetZ = state.absolute ? raw : state.z + raw;
+    acc.sawAxisWord = true;
+    return true;
+  }
+  if (letter === "W") {
+    acc.targetZ = state.z + raw;
+    acc.sawAxisWord = true;
+    return true;
+  }
+  return false;
+}
+
+const IGNORED_LETTERS = new Set(["N", "P", "Q", "D", "L", "O"]);
+
+function applyWord(
+  w: Word,
+  lineNo: number,
+  state: ParserState,
+  acc: LineAccumulator,
+  diagnostics: Diagnostic[],
+): void {
+  if (IGNORED_LETTERS.has(w.letter)) return;
+  if (w.letter === "G") {
+    applyGWord(w, lineNo, state, acc, diagnostics);
+    return;
+  }
+  if (w.letter === "M") {
+    applyMWord(w, lineNo, state, diagnostics);
+    return;
+  }
+  if (applyAxisWord(w.letter, w.value, state, acc)) return;
+  const v = w.value;
+  switch (w.letter) {
+    case "I":
+      acc.iOfs = v * state.unitScale; // radius offset from start
+      break;
+    case "K":
+      acc.kOfs = v * state.unitScale;
+      break;
+    case "R":
+      acc.rArc = v * state.unitScale;
+      break;
+    case "F":
+      state.feedMmMin = v * state.unitScale;
+      break;
+    case "S":
+      state.spindleRpm = v;
+      break;
+    case "T": {
+      // EMCO-style T0101 selects station 1; plain T1 also works.
+      const t = Math.round(v);
+      state.tool = t >= 100 ? Math.floor(t / 100) : t;
+      break;
+    }
+    default:
+      diagnostics.push({
+        line: lineNo,
+        column: w.column,
+        severity: "error",
+        message: `unknown word '${w.letter}'`,
+      });
+  }
+}
+
+function resolveArcCentre(
+  state: ParserState,
+  acc: LineAccumulator,
+  ccw: boolean,
+): { cx: number; cz: number } | null {
+  if (acc.iOfs !== undefined || acc.kOfs !== undefined) {
+    return { cx: state.x + (acc.iOfs ?? 0), cz: state.z + (acc.kOfs ?? 0) };
+  }
+  if (acc.rArc !== undefined) {
+    return arcCentreFromR(state.x, state.z, acc.targetX, acc.targetZ, acc.rArc, ccw);
+  }
+  return null;
+}
+
+function buildArcMotion(
+  lineNo: number,
+  state: ParserState,
+  acc: LineAccumulator,
+  base: { x0: number; z0: number; x1: number; z1: number; line: number; feedMmMin: number | undefined; tool: number | undefined },
+  ccw: boolean,
+  diagnostics: Diagnostic[],
+): Motion | null {
+  const centre = resolveArcCentre(state, acc, ccw);
+  if (!centre) {
+    diagnostics.push({
+      line: lineNo,
+      column: 0,
+      severity: "error",
+      message: "arc needs I/K or a reachable R",
+    });
+    return null;
+  }
+  const r0 = Math.hypot(state.x - centre.cx, state.z - centre.cz);
+  const r1 = Math.hypot(acc.targetX - centre.cx, acc.targetZ - centre.cz);
+  if (Math.abs(r0 - r1) > 0.01 + 0.001 * r0) {
+    diagnostics.push({
+      line: lineNo,
+      column: 0,
+      severity: "error",
+      message: `arc endpoints not equidistant from centre (${r0.toFixed(3)} vs ${r1.toFixed(3)} mm)`,
+    });
+  }
+  return { kind: "arc", ...base, cx: centre.cx, cz: centre.cz, ccw };
+}
+
+function buildLineMotion(
+  motion: number,
+  lineNo: number,
+  state: ParserState,
+  acc: LineAccumulator,
+  diagnostics: Diagnostic[],
+): Motion | null {
+  const base = {
+    x0: state.x,
+    z0: state.z,
+    x1: acc.targetX,
+    z1: acc.targetZ,
+    line: lineNo,
+    feedMmMin: motion === 0 ? undefined : state.feedMmMin,
+    tool: state.tool || undefined,
+  };
+  if (motion === 0) return { kind: "rapid", ...base };
+  if (motion === 1) return { kind: "feed", ...base };
+  if (motion === 33) return { kind: "thread", ...base };
+  return buildArcMotion(lineNo, state, acc, base, motion === 3, diagnostics);
+}
+
 /** Parse one line's words into zero or more motions, mutating `state`. */
 export function parseLine(
   words: Word[],
@@ -149,147 +387,22 @@ export function parseLine(
   diagnostics: Diagnostic[],
 ): Motion[] {
   const motions: Motion[] = [];
-  let sawAxisWord = false;
-  let targetX = state.x;
-  let targetZ = state.z;
-  let iOfs: number | undefined;
-  let kOfs: number | undefined;
-  let rArc: number | undefined;
-  let lineMotion = -1; // motion G given on this line, else modal
+  const acc: LineAccumulator = {
+    sawAxisWord: false,
+    targetX: state.x,
+    targetZ: state.z,
+    iOfs: undefined,
+    kOfs: undefined,
+    rArc: undefined,
+    lineMotion: -1,
+  };
 
   for (const w of words) {
-    const v = w.value;
-    switch (w.letter) {
-      case "N":
-        break; // line numbers ignored
-      case "G": {
-        const g = Math.round(v * 10) / 10;
-        if (!SUPPORTED_G.has(g)) {
-          diagnostics.push({
-            line: lineNo,
-            column: w.column,
-            severity: "warning",
-            message: `G${g} not supported by the simulator; ignored`,
-          });
-          break;
-        }
-        if (g === 0 || g === 1 || g === 2 || g === 3 || g === 33) {
-          lineMotion = g;
-          state.motionModal = g;
-          setModal(state, ["G0", "G1", "G2", "G3", "G33"], `G${g}`);
-        } else if (g === 20) {
-          state.unitScale = 25.4;
-          setModal(state, ["G20", "G21"], "G20");
-        } else if (g === 21) {
-          state.unitScale = 1;
-          setModal(state, ["G20", "G21"], "G21");
-        } else if (g === 90) {
-          state.absolute = true;
-          setModal(state, ["G90", "G91"], "G90");
-        } else if (g === 91) {
-          state.absolute = false;
-          setModal(state, ["G90", "G91"], "G91");
-        } else if (g === 7) {
-          state.diameterMode = true;
-          setModal(state, ["G7", "G8"], "G7");
-        } else if (g === 8) {
-          state.diameterMode = false;
-          setModal(state, ["G7", "G8"], "G8");
-        } else if (g === 94 || g === 95) {
-          setModal(state, ["G94", "G95"], `G${g}`);
-          if (g === 95) {
-            diagnostics.push({
-              line: lineNo,
-              column: w.column,
-              severity: "warning",
-              message: "G95 feed-per-rev: simulator treats F as mm/min",
-            });
-          }
-        } else if (g === 96 || g === 97) {
-          setModal(state, ["G96", "G97"], `G${g}`);
-        }
-        // G4, G18, G28, G40 accepted silently
-        break;
-      }
-      case "M": {
-        const m = Math.round(v);
-        if (!SUPPORTED_M.has(m)) {
-          diagnostics.push({
-            line: lineNo,
-            column: w.column,
-            severity: "warning",
-            message: `M${m} not supported by the simulator; ignored`,
-          });
-          break;
-        }
-        if (m === 3 || m === 4) state.spindleOn = true;
-        if (m === 5 || m === 2 || m === 30) state.spindleOn = false;
-        break;
-      }
-      case "X": {
-        const raw = v * state.unitScale;
-        const r = state.diameterMode ? raw / 2 : raw;
-        targetX = state.absolute ? r : state.x + r;
-        sawAxisWord = true;
-        break;
-      }
-      case "U": {
-        // incremental X (diameter convention like X)
-        const raw = v * state.unitScale;
-        targetX = state.x + (state.diameterMode ? raw / 2 : raw);
-        sawAxisWord = true;
-        break;
-      }
-      case "Z": {
-        const raw = v * state.unitScale;
-        targetZ = state.absolute ? raw : state.z + raw;
-        sawAxisWord = true;
-        break;
-      }
-      case "W": {
-        targetZ = state.z + v * state.unitScale;
-        sawAxisWord = true;
-        break;
-      }
-      case "I":
-        iOfs = v * state.unitScale; // radius offset from start
-        break;
-      case "K":
-        kOfs = v * state.unitScale;
-        break;
-      case "R":
-        rArc = v * state.unitScale;
-        break;
-      case "F":
-        state.feedMmMin = v * state.unitScale;
-        break;
-      case "S":
-        state.spindleRpm = v;
-        break;
-      case "T": {
-        // EMCO-style T0101 selects station 1; plain T1 also works.
-        const t = Math.round(v);
-        state.tool = t >= 100 ? Math.floor(t / 100) : t;
-        break;
-      }
-      case "P":
-      case "Q":
-      case "D":
-      case "L":
-      case "O":
-        break; // accepted, unused
-      default:
-        diagnostics.push({
-          line: lineNo,
-          column: w.column,
-          severity: "error",
-          message: `unknown word '${w.letter}'`,
-        });
-    }
+    applyWord(w, lineNo, state, acc, diagnostics);
   }
 
-  if (!sawAxisWord) return motions;
-  const motion = lineMotion >= 0 ? lineMotion : state.motionModal;
+  if (!acc.sawAxisWord) return motions;
+  const motion = acc.lineMotion >= 0 ? acc.lineMotion : state.motionModal;
   if (motion < 0) {
     diagnostics.push({
       line: lineNo,
@@ -316,60 +429,11 @@ export function parseLine(
     });
   }
 
-  const base = {
-    x0: state.x,
-    z0: state.z,
-    x1: targetX,
-    z1: targetZ,
-    line: lineNo,
-    feedMmMin: motion === 0 ? undefined : state.feedMmMin,
-    tool: state.tool || undefined,
-  };
+  const built = buildLineMotion(motion, lineNo, state, acc, diagnostics);
+  if (built) motions.push(built);
 
-  if (motion === 0) {
-    motions.push({ kind: "rapid", ...base });
-  } else if (motion === 1) {
-    motions.push({ kind: "feed", ...base });
-  } else if (motion === 33) {
-    motions.push({ kind: "thread", ...base });
-  } else {
-    const ccw = motion === 3;
-    let cx: number | undefined;
-    let cz: number | undefined;
-    if (iOfs !== undefined || kOfs !== undefined) {
-      cx = state.x + (iOfs ?? 0);
-      cz = state.z + (kOfs ?? 0);
-    } else if (rArc !== undefined) {
-      const c = arcCentreFromR(state.x, state.z, targetX, targetZ, rArc, ccw);
-      if (c) {
-        cx = c.cx;
-        cz = c.cz;
-      }
-    }
-    if (cx === undefined || cz === undefined) {
-      diagnostics.push({
-        line: lineNo,
-        column: 0,
-        severity: "error",
-        message: "arc needs I/K or a reachable R",
-      });
-    } else {
-      const r0 = Math.hypot(state.x - cx, state.z - cz);
-      const r1 = Math.hypot(targetX - cx, targetZ - cz);
-      if (Math.abs(r0 - r1) > 0.01 + 0.001 * r0) {
-        diagnostics.push({
-          line: lineNo,
-          column: 0,
-          severity: "error",
-          message: `arc endpoints not equidistant from centre (${r0.toFixed(3)} vs ${r1.toFixed(3)} mm)`,
-        });
-      }
-      motions.push({ kind: "arc", ...base, cx, cz, ccw });
-    }
-  }
-
-  state.x = targetX;
-  state.z = targetZ;
+  state.x = acc.targetX;
+  state.z = acc.targetZ;
   return motions;
 }
 

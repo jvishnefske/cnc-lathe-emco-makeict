@@ -243,6 +243,51 @@ export class ToolpathView {
     return seg.line <= this.executedThrough;
   }
 
+  private segmentStyle(seg: Segment, done: boolean, active: boolean): {
+    color: string;
+    dash: number[];
+    width: number;
+  } {
+    if (seg.kind === "rapid") {
+      return { color: done ? COLORS.rapidDone : COLORS.rapidPending, dash: [5, 5], width: 1 };
+    }
+    const width = active ? 2.5 : 1.75;
+    if (seg.kind === "thread") {
+      return { color: done ? COLORS.threadDone : COLORS.threadPending, dash: [8, 2, 2, 2], width };
+    }
+    return { color: done ? COLORS.feedDone : COLORS.feedPending, dash: [], width };
+  }
+
+  private drawSegment(
+    ctx: CanvasRenderingContext2D,
+    seg: Segment,
+    w: number,
+    h: number,
+    flip: number,
+  ): void {
+    const done = this.segmentDone(seg);
+    const active = seg.line === this.currentLine;
+    const style = this.segmentStyle(seg, done, active);
+    ctx.strokeStyle = style.color;
+    ctx.lineWidth = style.width;
+    ctx.setLineDash(style.dash);
+    ctx.beginPath();
+    if (seg.kind === "arc") {
+      const pts = tessellateArc(seg, this.view.pxPerMm);
+      pts.forEach((p, i) => {
+        const s = this.toScreen(p.z, flip * p.x, w, h);
+        if (i === 0) ctx.moveTo(s.sx, s.sy);
+        else ctx.lineTo(s.sx, s.sy);
+      });
+    } else {
+      const a = this.toScreen(seg.z0, flip * seg.x0, w, h);
+      const b = this.toScreen(seg.z1, flip * seg.x1, w, h);
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(b.sx, b.sy);
+    }
+    ctx.stroke();
+  }
+
   private drawSegments(
     ctx: CanvasRenderingContext2D,
     w: number,
@@ -254,40 +299,7 @@ export class ToolpathView {
     if (mirrored) ctx.globalAlpha = COLORS.mirrorAlpha;
     const flip = mirrored ? -1 : 1;
     for (const seg of this.backplot.segments) {
-      const done = this.segmentDone(seg);
-      const active = seg.line === this.currentLine;
-      let color: string;
-      let dash: number[] = [];
-      switch (seg.kind) {
-        case "rapid":
-          color = done ? COLORS.rapidDone : COLORS.rapidPending;
-          dash = [5, 5];
-          break;
-        case "thread":
-          color = done ? COLORS.threadDone : COLORS.threadPending;
-          dash = [8, 2, 2, 2];
-          break;
-        default:
-          color = done ? COLORS.feedDone : COLORS.feedPending;
-      }
-      ctx.strokeStyle = color;
-      ctx.lineWidth = seg.kind === "rapid" ? 1 : active ? 2.5 : 1.75;
-      ctx.setLineDash(dash);
-      ctx.beginPath();
-      if (seg.kind === "arc") {
-        const pts = tessellateArc(seg, this.view.pxPerMm);
-        pts.forEach((p, i) => {
-          const s = this.toScreen(p.z, flip * p.x, w, h);
-          if (i === 0) ctx.moveTo(s.sx, s.sy);
-          else ctx.lineTo(s.sx, s.sy);
-        });
-      } else {
-        const a = this.toScreen(seg.z0, flip * seg.x0, w, h);
-        const b = this.toScreen(seg.z1, flip * seg.x1, w, h);
-        ctx.moveTo(a.sx, a.sy);
-        ctx.lineTo(b.sx, b.sy);
-      }
-      ctx.stroke();
+      this.drawSegment(ctx, seg, w, h, flip);
     }
     ctx.setLineDash([]);
     ctx.restore();

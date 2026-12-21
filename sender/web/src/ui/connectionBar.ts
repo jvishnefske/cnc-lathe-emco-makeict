@@ -154,9 +154,9 @@ export class ConnectionBar {
     const q = <T extends HTMLElement>(k: string) =>
       this.el.querySelector<T>(`[data-e="${k}"]`)!;
     return {
-      baud: parseInt(q<HTMLSelectElement>("baud").value, 10),
-      dataBits: parseInt(q<HTMLSelectElement>("databits").value, 10) as 7 | 8,
-      stopBits: parseInt(q<HTMLSelectElement>("stopbits").value, 10) as 1 | 2,
+      baud: Number.parseInt(q<HTMLSelectElement>("baud").value, 10),
+      dataBits: Number.parseInt(q<HTMLSelectElement>("databits").value, 10) as 7 | 8,
+      stopBits: Number.parseInt(q<HTMLSelectElement>("stopbits").value, 10) as 1 | 2,
       parity: q<HTMLSelectElement>("parity").value as SerialSettings["parity"],
       flowControl: q<HTMLSelectElement>("flow").value as SerialSettings["flowControl"],
     };

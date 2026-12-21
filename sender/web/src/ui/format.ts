@@ -25,7 +25,7 @@ export function bytesToAscii(bytes: Uint8Array): string {
   };
   let out = "";
   for (const b of bytes) {
-    if (b >= 0x20 && b < 0x7f) out += String.fromCharCode(b);
+    if (b >= 0x20 && b < 0x7f) out += String.fromCodePoint(b);
     else out += `⟨${names[b] ?? "x" + b.toString(16).padStart(2, "0").toUpperCase()}⟩`;
   }
   return out;

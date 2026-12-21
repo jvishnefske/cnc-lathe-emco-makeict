@@ -91,7 +91,7 @@ export class ControlsPanel {
       cb.onCommand({ kind: "dryRun", on: this.dryRunCb.checked }));
 
     const jog = (axis: "x" | "z", sign: 1 | -1) => {
-      const step = parseFloat(this.stepSel.value);
+      const step = Number.parseFloat(this.stepSel.value);
       this.cb.onCommand({
         kind: "jog",
         axis,

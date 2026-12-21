@@ -214,16 +214,20 @@ class Link:
             except BlockingIOError:
                 pass
 
+    def _select_sets(self):
+        rd = [self.master, self.listener]
+        wr = []
+        if self.client is not None:
+            rd.append(self.client)
+            if self.to_client:
+                wr.append(self.client)
+        if self.to_node:
+            wr.append(self.master)
+        return rd, wr
+
     def run(self):
         while True:
-            rd = [self.master, self.listener]
-            wr = []
-            if self.client is not None:
-                rd.append(self.client)
-                if self.to_client:
-                    wr.append(self.client)
-            if self.to_node:
-                wr.append(self.master)
+            rd, wr = self._select_sets()
             r, w, _ = select.select(rd, wr, [])
             if self.master in r:
                 self.from_node()

@@ -64,26 +64,31 @@ export class MotionSim {
       const remaining = len - this.travelled;
       const canGo = v * budget;
       if (canGo >= remaining - 1e-9 || len < 1e-9) {
-        this.pos = { x: m.x1, z: m.z1 };
         budget -= v > 0 ? remaining / v : 0;
-        this.queue.shift();
-        this.travelled = 0;
-        const next = this.queue[0];
-        if (!next || next.line !== m.line) done.push(m.line);
+        this.completeCurrent(m, done);
       } else {
         this.travelled += canGo;
-        const t = len > 0 ? this.travelled / len : 1;
-        if (m.kind === "arc") {
-          this.pos = arcPoint(m, t);
-        } else {
-          this.pos = {
-            x: m.x0 + (m.x1 - m.x0) * t,
-            z: m.z0 + (m.z1 - m.z0) * t,
-          };
-        }
+        this.pos = this.interpolate(m, len > 0 ? this.travelled / len : 1);
         budget = 0;
       }
     }
     return done;
+  }
+
+  /** Snap to the end of `m`, pop it, and record its line if it was the last of that line. */
+  private completeCurrent(m: Motion, done: number[]): void {
+    this.pos = { x: m.x1, z: m.z1 };
+    this.queue.shift();
+    this.travelled = 0;
+    const next = this.queue[0];
+    if (!next || next.line !== m.line) done.push(m.line);
+  }
+
+  private interpolate(m: Motion, t: number): SimPosition {
+    if (m.kind === "arc") return arcPoint(m, t);
+    return {
+      x: m.x0 + (m.x1 - m.x0) * t,
+      z: m.z0 + (m.z1 - m.z0) * t,
+    };
   }
 }

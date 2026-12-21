@@ -256,41 +256,38 @@ export class ToolpathView {
     for (const seg of this.backplot.segments) {
       const done = this.segmentDone(seg);
       const active = seg.line === this.currentLine;
-      let color: string;
-      let dash: number[] = [];
-      switch (seg.kind) {
-        case "rapid":
-          color = done ? COLORS.rapidDone : COLORS.rapidPending;
-          dash = [5, 5];
-          break;
-        case "thread":
-          color = done ? COLORS.threadDone : COLORS.threadPending;
-          dash = [8, 2, 2, 2];
-          break;
-        default:
-          color = done ? COLORS.feedDone : COLORS.feedPending;
-      }
-      ctx.strokeStyle = color;
-      ctx.lineWidth = seg.kind === "rapid" ? 1 : active ? 2.5 : 1.75;
-      ctx.setLineDash(dash);
+      const style = segmentStyle(seg.kind, done);
+      ctx.strokeStyle = style.color;
+      ctx.lineWidth = segmentLineWidth(seg.kind, active);
+      ctx.setLineDash(style.dash);
       ctx.beginPath();
-      if (seg.kind === "arc") {
-        const pts = tessellateArc(seg, this.view.pxPerMm);
-        pts.forEach((p, i) => {
-          const s = this.toScreen(p.z, flip * p.x, w, h);
-          if (i === 0) ctx.moveTo(s.sx, s.sy);
-          else ctx.lineTo(s.sx, s.sy);
-        });
-      } else {
-        const a = this.toScreen(seg.z0, flip * seg.x0, w, h);
-        const b = this.toScreen(seg.z1, flip * seg.x1, w, h);
-        ctx.moveTo(a.sx, a.sy);
-        ctx.lineTo(b.sx, b.sy);
-      }
+      this.tracePath(ctx, seg, flip, w, h);
       ctx.stroke();
     }
     ctx.setLineDash([]);
     ctx.restore();
+  }
+
+  private tracePath(
+    ctx: CanvasRenderingContext2D,
+    seg: Segment,
+    flip: number,
+    w: number,
+    h: number,
+  ): void {
+    if (seg.kind === "arc") {
+      const pts = tessellateArc(seg, this.view.pxPerMm);
+      pts.forEach((p, i) => {
+        const s = this.toScreen(p.z, flip * p.x, w, h);
+        if (i === 0) ctx.moveTo(s.sx, s.sy);
+        else ctx.lineTo(s.sx, s.sy);
+      });
+    } else {
+      const a = this.toScreen(seg.z0, flip * seg.x0, w, h);
+      const b = this.toScreen(seg.z1, flip * seg.x1, w, h);
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(b.sx, b.sy);
+    }
   }
 
   private drawTool(ctx: CanvasRenderingContext2D, w: number, h: number): void {
@@ -337,6 +334,21 @@ export class ToolpathView {
     ctx.font = "11px ui-monospace, monospace";
     ctx.fillText(`${fmt(pitch)} mm`, x0 + 4, y0 - 6);
   }
+}
+
+function segmentStyle(kind: Segment["kind"], done: boolean): { color: string; dash: number[] } {
+  if (kind === "rapid") {
+    return { color: done ? COLORS.rapidDone : COLORS.rapidPending, dash: [5, 5] };
+  }
+  if (kind === "thread") {
+    return { color: done ? COLORS.threadDone : COLORS.threadPending, dash: [8, 2, 2, 2] };
+  }
+  return { color: done ? COLORS.feedDone : COLORS.feedPending, dash: [] };
+}
+
+function segmentLineWidth(kind: Segment["kind"], active: boolean): number {
+  if (kind === "rapid") return 1;
+  return active ? 2.5 : 1.75;
 }
 
 function fmt(v: number): string {

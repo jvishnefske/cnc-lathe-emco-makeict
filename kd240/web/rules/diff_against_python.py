@@ -49,9 +49,24 @@ def python_answer(q):
     return R.clamp_rpm(q["belt"], q["clamp"])
 
 
-def main():
-    count = int(sys.argv[1]) if len(sys.argv) > 1 else 3000
-    rng = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
+def random_query(rng):
+    belt = rng.randint(1, 3)
+    r = rng.random()
+    if r < 0.8:
+        m = rng.choice([[48.0, 0.0, True], [48.0, 0.0, False], [24.0, -1.5, True]])
+        return {"preflight": program(rng), "belt": belt, "machine": m}
+    if r < 0.95:
+        rpm = rng.choice([0, 1, 129.5, 130, 1300, 1300.4, 1300.5, 2000, 400, 400.4, 400.5, 401, -800, 3001,
+                          rng.uniform(-4000, 4000)])
+        return {"spindle": rpm, "belt": belt, "threading": rng.random() < 0.5}
+    if r < 0.97:
+        return {"gate": [[rng.random() < 0.2, rng.random() < 0.8,
+                          [rng.random() < 0.7 for _ in range(rng.randint(0, 3))]]
+                         for _ in range(rng.randint(1, 12))], "belt": belt}
+    return {"clamp": rng.uniform(-100, 4000), "belt": belt}
+
+
+def gcode_queries():
     queries = []
     for name in ("tutorial-part.ngc", "stepped-shaft.ngc"):
         with open(os.path.join(REPO, "gcode", name)) as f:
@@ -59,22 +74,21 @@ def main():
         for belt in (1, 2, 3):
             for m in ([48.0, 0.0, True], [48.0, 0.0, False], [24.0, -1.5, True]):
                 queries.append({"preflight": text, "belt": belt, "machine": m})
+    return queries
+
+
+def same_answer(want, got):
+    if isinstance(want, float) or isinstance(want, int) and not isinstance(want, bool):
+        return float(want) == float(got)
+    return want == got
+
+
+def main():
+    count = int(sys.argv[1]) if len(sys.argv) > 1 else 3000
+    rng = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
+    queries = gcode_queries()
     for _ in range(count):
-        belt = rng.randint(1, 3)
-        r = rng.random()
-        if r < 0.8:
-            m = rng.choice([[48.0, 0.0, True], [48.0, 0.0, False], [24.0, -1.5, True]])
-            queries.append({"preflight": program(rng), "belt": belt, "machine": m})
-        elif r < 0.95:
-            rpm = rng.choice([0, 1, 129.5, 130, 1300, 1300.4, 1300.5, 2000, 400, 400.4, 400.5, 401, -800, 3001,
-                              rng.uniform(-4000, 4000)])
-            queries.append({"spindle": rpm, "belt": belt, "threading": rng.random() < 0.5})
-        elif r < 0.97:
-            queries.append({"gate": [[rng.random() < 0.2, rng.random() < 0.8,
-                                      [rng.random() < 0.7 for _ in range(rng.randint(0, 3))]]
-                                     for _ in range(rng.randint(1, 12))], "belt": belt})
-        else:
-            queries.append({"clamp": rng.uniform(-100, 4000), "belt": belt})
+        queries.append(random_query(rng))
     rust = subprocess.run(
         ["cargo", "run", "-q", "--example", "rules_json"], cwd=HERE, check=True,
         input="".join(json.dumps(q) + "\n" for q in queries), capture_output=True, text=True).stdout.splitlines()
@@ -83,11 +97,7 @@ def main():
     for q, r in zip(queries, rust):
         want = python_answer(q)
         got = json.loads(r)
-        if isinstance(want, float) or isinstance(want, int) and not isinstance(want, bool):
-            same = float(want) == float(got)
-        else:
-            same = want == got
-        if not same:
+        if not same_answer(want, got):
             bad += 1
             if bad <= 5:
                 print("MISMATCH", json.dumps(q), "\n  python:", want, "\n  rust:  ", got)

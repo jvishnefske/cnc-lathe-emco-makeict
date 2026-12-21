@@ -449,57 +449,10 @@ impl Session {
 
     fn handle_command(&mut self, cmd: Command, out: &mut StepOut) {
         match cmd {
-            Command::Run => match self.run {
-                RunState::Idle => {
-                    if self.program.is_some() {
-                        self.next_block = 0;
-                        self.program_active = true;
-                        // Fresh modal state for the new run, but the work
-                        // offset survives - it belongs to the stock in the
-                        // chuck, not to the program.
-                        self.modal =
-                            ModalState::with_work_offset(self.modal.off_x, self.modal.off_z);
-                        self.modal.x = self.x;
-                        self.modal.z = self.z;
-                        self.single_block_gate = false;
-                        self.set_run(RunState::Running, out);
-                    }
-                }
-                RunState::Hold => {
-                    // Cycle start from hold behaves like resume.
-                    self.single_block_gate = false;
-                    self.set_run(RunState::Running, out);
-                }
-                _ => {}
-            },
-            Command::Hold => {
-                if matches!(self.run, RunState::Running | RunState::Toolchange) {
-                    out.tx
-                        .extend(self.dialect.control_bytes(ControlAction::FeedHold));
-                    self.set_run(RunState::Hold, out);
-                }
-            }
-            Command::Resume => {
-                if self.run == RunState::Hold {
-                    out.tx
-                        .extend(self.dialect.control_bytes(ControlAction::Resume));
-                    self.single_block_gate = false;
-                    self.set_run(RunState::Running, out);
-                }
-            }
-            Command::Abort => {
-                // Advisory stop; the real stop is the mains switch at the machine.
-                out.tx
-                    .extend(self.dialect.control_bytes(ControlAction::Abort));
-                self.dialect.reset();
-                self.inflight = None;
-                self.pending.clear();
-                self.next_block = usize::MAX;
-                self.program_active = false;
-                self.current_line = -1;
-                self.alarms.clear();
-                self.set_run(RunState::Disconnected, out);
-            }
+            Command::Run => self.cmd_run(out),
+            Command::Hold => self.cmd_hold(out),
+            Command::Resume => self.cmd_resume(out),
+            Command::Abort => self.cmd_abort(out),
             Command::SingleBlock { on } => {
                 self.single_block = on;
                 if !on {
@@ -515,63 +468,10 @@ impl Session {
                 axis,
                 delta_mm,
                 feed_mm_min,
-            } => {
-                if self.run == RunState::Idle && self.inflight.is_none() {
-                    let feed = feed_mm_min.clamp(1.0, self.profile.max_feed_mm_min);
-                    // U/W are incremental regardless of G90/G91; U takes a
-                    // diameter value when the machine is in diameter mode.
-                    let text = match axis {
-                        Axis::X => {
-                            let word = if self.modal.diameter_mode {
-                                delta_mm * 2.0
-                            } else {
-                                delta_mm
-                            };
-                            format!("G94 G1 U{word:.4} F{feed:.1}")
-                        }
-                        Axis::Z => format!("G94 G1 W{delta_mm:.4} F{feed:.1}"),
-                    };
-                    self.queue_text(&text, JobKind::Jog, out);
-                }
-            }
-            Command::Mdi { text } => {
-                if self.run == RunState::Idle {
-                    let mut queued = false;
-                    for line in text.lines() {
-                        if self.queue_text(line, JobKind::Mdi, out) {
-                            queued = true;
-                        }
-                    }
-                    if queued {
-                        self.set_run(RunState::Running, out);
-                        self.current_line = -1;
-                    }
-                }
-            }
+            } => self.cmd_jog(axis, delta_mm, feed_mm_min, out),
+            Command::Mdi { text } => self.cmd_mdi(&text, out),
             Command::SetWorkOffset { axis, value_mm } => {
-                // Touch-off semantics: after this, the current position reads
-                // `value_mm` in work coordinates. Expressed as a G10 L2 block
-                // sent through the normal pipeline, so the machine's G54 and
-                // the session's prediction move together - touching off in
-                // the UI behaves like touching off on the machine.
-                if self.run == RunState::Idle && self.inflight.is_none() {
-                    let text = match axis {
-                        Axis::X => {
-                            let off = self.disp_x - value_mm; // machine coord of work X0
-                            let word = if self.modal.diameter_mode {
-                                off * 2.0
-                            } else {
-                                off
-                            };
-                            format!("G10 L2 P1 X{word:.4}")
-                        }
-                        Axis::Z => {
-                            let off = self.disp_z - value_mm;
-                            format!("G10 L2 P1 Z{off:.4}")
-                        }
-                    };
-                    self.queue_text(&text, JobKind::Mdi, out);
-                }
+                self.cmd_set_work_offset(axis, value_mm, out)
             }
             Command::Home => {
                 if matches!(self.run, RunState::Idle | RunState::Alarm) {
@@ -580,6 +480,123 @@ impl Session {
                     self.set_run(RunState::Homing, out);
                 }
             }
+        }
+    }
+
+    fn cmd_run(&mut self, out: &mut StepOut) {
+        match self.run {
+            RunState::Idle => {
+                if self.program.is_some() {
+                    self.next_block = 0;
+                    self.program_active = true;
+                    // Fresh modal state for the new run, but the work
+                    // offset survives - it belongs to the stock in the
+                    // chuck, not to the program.
+                    self.modal = ModalState::with_work_offset(self.modal.off_x, self.modal.off_z);
+                    self.modal.x = self.x;
+                    self.modal.z = self.z;
+                    self.single_block_gate = false;
+                    self.set_run(RunState::Running, out);
+                }
+            }
+            RunState::Hold => {
+                // Cycle start from hold behaves like resume.
+                self.single_block_gate = false;
+                self.set_run(RunState::Running, out);
+            }
+            _ => {}
+        }
+    }
+
+    fn cmd_hold(&mut self, out: &mut StepOut) {
+        if matches!(self.run, RunState::Running | RunState::Toolchange) {
+            out.tx
+                .extend(self.dialect.control_bytes(ControlAction::FeedHold));
+            self.set_run(RunState::Hold, out);
+        }
+    }
+
+    fn cmd_resume(&mut self, out: &mut StepOut) {
+        if self.run == RunState::Hold {
+            out.tx
+                .extend(self.dialect.control_bytes(ControlAction::Resume));
+            self.single_block_gate = false;
+            self.set_run(RunState::Running, out);
+        }
+    }
+
+    fn cmd_abort(&mut self, out: &mut StepOut) {
+        // Advisory stop; the real stop is the mains switch at the machine.
+        out.tx
+            .extend(self.dialect.control_bytes(ControlAction::Abort));
+        self.dialect.reset();
+        self.inflight = None;
+        self.pending.clear();
+        self.next_block = usize::MAX;
+        self.program_active = false;
+        self.current_line = -1;
+        self.alarms.clear();
+        self.set_run(RunState::Disconnected, out);
+    }
+
+    fn cmd_jog(&mut self, axis: Axis, delta_mm: f64, feed_mm_min: f64, out: &mut StepOut) {
+        if self.run == RunState::Idle && self.inflight.is_none() {
+            let feed = feed_mm_min.clamp(1.0, self.profile.max_feed_mm_min);
+            // U/W are incremental regardless of G90/G91; U takes a
+            // diameter value when the machine is in diameter mode.
+            let text = match axis {
+                Axis::X => {
+                    let word = if self.modal.diameter_mode {
+                        delta_mm * 2.0
+                    } else {
+                        delta_mm
+                    };
+                    format!("G94 G1 U{word:.4} F{feed:.1}")
+                }
+                Axis::Z => format!("G94 G1 W{delta_mm:.4} F{feed:.1}"),
+            };
+            self.queue_text(&text, JobKind::Jog, out);
+        }
+    }
+
+    fn cmd_mdi(&mut self, text: &str, out: &mut StepOut) {
+        if self.run == RunState::Idle {
+            let mut queued = false;
+            for line in text.lines() {
+                if self.queue_text(line, JobKind::Mdi, out) {
+                    queued = true;
+                }
+            }
+            if queued {
+                self.set_run(RunState::Running, out);
+                self.current_line = -1;
+            }
+        }
+    }
+
+    fn cmd_set_work_offset(&mut self, axis: Axis, value_mm: f64, out: &mut StepOut) {
+        // Touch-off semantics: after this, the current position reads
+        // `value_mm` in work coordinates. Expressed as a G10 L2 block
+        // sent through the normal pipeline, so the machine's G54 and
+        // the session's prediction move together - touching off in
+        // the UI behaves like touching off on the machine.
+        if self.run == RunState::Idle && self.inflight.is_none() {
+            let text = match axis {
+                Axis::X => {
+                    let off = self.disp_x - value_mm; // machine coord of work X0
+                    let word = if self.modal.diameter_mode {
+                        off * 2.0
+                    } else {
+                        off
+                    };
+                    format!("G10 L2 P1 X{word:.4}")
+                }
+                Axis::Z => {
+                    let off = self.disp_z - value_mm;
+                    format!("G10 L2 P1 Z{off:.4}")
+                }
+            };
+            self.queue_text(&text, JobKind::Mdi, out);
         }
     }
 

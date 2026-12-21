@@ -686,76 +686,86 @@ fn programs_pane(
     files: &mut dyn FilePicker,
 ) {
     ui.columns(2, |cols| {
-        let ui = &mut cols[0];
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("On the machine").strong());
-            if ui.button("Refresh").clicked() {
-                link.send(Request::ListPrograms);
-            }
-        });
-        let busy = s.status.as_ref().is_some_and(|st| st.run.busy());
-        let mut action: Option<(u8, String)> = None;
-        egui::ScrollArea::vertical()
-            .id_salt("programs")
-            .show(ui, |ui| {
-                if s.programs.is_empty() {
-                    ui.label("No programs stored.");
-                }
-                for p in &s.programs {
-                    ui.horizontal(|ui| {
-                        let loaded = s.program.as_ref().is_some_and(|l| l.name == p.name);
-                        ui.label(RichText::new(&p.name).monospace().strong_if(loaded));
-                        ui.label(RichText::new(format!("{} B", p.bytes)).weak());
-                        if ui
-                            .add_enabled(!busy, egui::Button::new("Load"))
-                            .on_disabled_hover_text("Abort or finish first")
-                            .clicked()
-                        {
-                            action = Some((0, p.name.clone()));
-                        }
-                        if ui.button("Edit").clicked() {
-                            action = Some((1, p.name.clone()));
-                        }
-                        if ui.button("Delete").clicked() {
-                            action = Some((2, p.name.clone()));
-                        }
-                    });
-                }
-            });
-        match action {
-            Some((0, n)) => s.load(&n, link),
-            Some((1, n)) => s.edit(&n, link),
-            Some((2, n)) => s.delete(&n, link),
-            _ => {}
-        }
-
-        let ui = &mut cols[1];
-        ui.label(RichText::new("Upload / edit").strong());
-        ui.horizontal(|ui| {
-            ui.label("Name");
-            ui.add(
-                egui::TextEdit::singleline(&mut s.editor_name)
-                    .desired_width(160.0)
-                    .hint_text("part.nc"),
-            );
-            if files.available() && ui.button("Open file…").clicked() {
-                files.open();
-            }
-            if ui.button("Save to machine").clicked() {
-                s.save_editor(link);
-            }
-        });
-        egui::ScrollArea::vertical()
-            .id_salt("editor")
-            .show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::multiline(&mut s.editor_text)
-                        .font(egui::TextStyle::Monospace)
-                        .desired_width(f32::INFINITY)
-                        .desired_rows(14),
-                );
-            });
+        programs_list(&mut cols[0], s, link);
+        programs_editor(&mut cols[1], s, link, files);
     });
+}
+
+fn programs_list(ui: &mut Ui, s: &mut Screen, link: &mut dyn MachineLink) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("On the machine").strong());
+        if ui.button("Refresh").clicked() {
+            link.send(Request::ListPrograms);
+        }
+    });
+    let busy = s.status.as_ref().is_some_and(|st| st.run.busy());
+    let mut action: Option<(u8, String)> = None;
+    egui::ScrollArea::vertical()
+        .id_salt("programs")
+        .show(ui, |ui| {
+            if s.programs.is_empty() {
+                ui.label("No programs stored.");
+            }
+            for p in &s.programs {
+                ui.horizontal(|ui| {
+                    let loaded = s.program.as_ref().is_some_and(|l| l.name == p.name);
+                    ui.label(RichText::new(&p.name).monospace().strong_if(loaded));
+                    ui.label(RichText::new(format!("{} B", p.bytes)).weak());
+                    if ui
+                        .add_enabled(!busy, egui::Button::new("Load"))
+                        .on_disabled_hover_text("Abort or finish first")
+                        .clicked()
+                    {
+                        action = Some((0, p.name.clone()));
+                    }
+                    if ui.button("Edit").clicked() {
+                        action = Some((1, p.name.clone()));
+                    }
+                    if ui.button("Delete").clicked() {
+                        action = Some((2, p.name.clone()));
+                    }
+                });
+            }
+        });
+    match action {
+        Some((0, n)) => s.load(&n, link),
+        Some((1, n)) => s.edit(&n, link),
+        Some((2, n)) => s.delete(&n, link),
+        _ => {}
+    }
+}
+
+fn programs_editor(
+    ui: &mut Ui,
+    s: &mut Screen,
+    link: &mut dyn MachineLink,
+    files: &mut dyn FilePicker,
+) {
+    ui.label(RichText::new("Upload / edit").strong());
+    ui.horizontal(|ui| {
+        ui.label("Name");
+        ui.add(
+            egui::TextEdit::singleline(&mut s.editor_name)
+                .desired_width(160.0)
+                .hint_text("part.nc"),
+        );
+        if files.available() && ui.button("Open file…").clicked() {
+            files.open();
+        }
+        if ui.button("Save to machine").clicked() {
+            s.save_editor(link);
+        }
+    });
+    egui::ScrollArea::vertical()
+        .id_salt("editor")
+        .show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut s.editor_text)
+                    .font(egui::TextStyle::Monospace)
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(14),
+            );
+        });
 }
 
 trait StrongIf {

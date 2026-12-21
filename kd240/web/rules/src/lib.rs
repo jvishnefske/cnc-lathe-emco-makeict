@@ -404,6 +404,225 @@ fn is_oword(code: &str) -> bool {
 /// Python's `last_motion` tuple: (line, is_g53, x, z, full X retract value).
 type LastMotion = (usize, bool, Option<f64>, Option<f64>, f64);
 
+/// The words of one program line, split the way `preflight` needs them.
+struct LineWords {
+    gs: Vec<f64>,
+    ms: Vec<f64>,
+    /// A dict: the last word of a letter wins.
+    vals: BTreeMap<char, f64>,
+}
+
+impl LineWords {
+    fn parse(code: &str) -> Self {
+        let words = words(code);
+        let gs: Vec<f64> = words
+            .iter()
+            .filter(|(l, _)| *l == 'G')
+            .map(|w| w.1)
+            .collect();
+        let ms: Vec<f64> = words
+            .iter()
+            .filter(|(l, _)| *l == 'M')
+            .map(|w| w.1)
+            .collect();
+        let mut vals: BTreeMap<char, f64> = BTreeMap::new();
+        for (l, v) in &words {
+            if *l != 'G' && *l != 'M' {
+                vals.insert(*l, *v);
+            }
+        }
+        Self { gs, ms, vals }
+    }
+
+    fn has_g(&self, v: f64) -> bool {
+        self.gs.contains(&v)
+    }
+
+    fn has_m(&self, v: f64) -> bool {
+        self.ms.contains(&v)
+    }
+}
+
+/// Modal state and findings accumulated while `preflight` walks the lines.
+struct Scan<'a> {
+    machine: &'a Machine,
+    belt: Belt,
+    lo: u32,
+    hi: u32,
+    findings: Vec<Finding>,
+    diameter: bool,
+    metric_seen: bool,
+    css: bool,
+    spindle_on: bool,
+    s_active: f64,
+    seen_motion: bool,
+    /// X is known to be fully retracted.
+    retracted: bool,
+    /// (line, is_g53, x, z, full X retract value) of the last motion line.
+    last_motion: Option<LastMotion>,
+    in_sub: bool,
+}
+
+impl Scan<'_> {
+    fn line(&mut self, n: usize, raw: &str) {
+        let code = code_part(raw);
+        if code.is_empty() {
+            return;
+        }
+        if is_oword(&code) {
+            // Subroutine bodies run wherever they are called from; their
+            // moves are not "the first move of the program".
+            if code.contains("ENDSUB") {
+                self.in_sub = false;
+            } else if py::split_whitespace(&code).any(|w| w == "SUB") {
+                self.in_sub = true;
+            }
+            return;
+        }
+        let w = LineWords::parse(&code);
+        self.modal_codes(n, &w);
+        self.check_speed(n, &w);
+        self.update_spindle(&w);
+        self.check_threading(n, &w);
+        self.check_tool_change(n, &w);
+        self.check_motion(n, &w);
+    }
+
+    fn modal_codes(&mut self, n: usize, w: &LineWords) {
+        if w.has_g(21.0) {
+            self.metric_seen = true;
+        }
+        if w.has_g(20.0) {
+            self.findings.push(Finding::new(
+                n,
+                Severity::Warning,
+                "G20 inches — house style is millimetres (G21)".into(),
+            ));
+        }
+        if w.has_g(7.0) {
+            self.diameter = true;
+        }
+        if w.has_g(8.0) {
+            self.diameter = false;
+        }
+        if w.has_g(96.0) {
+            self.css = true;
+        }
+        if w.has_g(97.0) {
+            self.css = false;
+        }
+    }
+
+    fn check_speed(&mut self, n: usize, w: &LineWords) {
+        let Some(&s) = w.vals.get(&'S') else {
+            return;
+        };
+        self.s_active = s;
+        let in_range = f64::from(self.lo) <= s && s <= f64::from(self.hi);
+        if !self.css && s > 0.0 && !in_range {
+            self.findings.push(Finding::new(
+                n,
+                Severity::Error,
+                format!(
+                    "S{} is outside belt {} ({}–{} rpm)",
+                    py::g(s),
+                    self.belt.0,
+                    self.lo,
+                    self.hi
+                ),
+            ));
+        }
+    }
+
+    fn update_spindle(&mut self, w: &LineWords) {
+        if w.has_m(3.0) || w.has_m(4.0) {
+            self.spindle_on = true;
+        }
+        if w.has_m(5.0) || w.has_m(2.0) || w.has_m(30.0) {
+            self.spindle_on = false;
+        }
+    }
+
+    fn check_threading(&mut self, n: usize, w: &LineWords) {
+        // Port note: like the Python, this compares the last S word even
+        // under G96, where S is a surface speed rather than rpm.
+        let threading = w.has_g(33.0) || w.has_g(33.1) || w.has_g(76.0);
+        if threading && self.s_active > f64::from(self.machine.threading_max_rpm) {
+            self.findings.push(Finding::new(
+                n,
+                Severity::Error,
+                format!(
+                    "Threading with S{} — the limit is {} rpm",
+                    py::g(self.s_active),
+                    self.machine.threading_max_rpm
+                ),
+            ));
+        }
+    }
+
+    fn check_tool_change(&mut self, n: usize, w: &LineWords) {
+        if !w.has_m(6.0) {
+            return;
+        }
+        if self.spindle_on {
+            self.findings.push(Finding::new(
+                n,
+                Severity::Error,
+                "Tool change with the spindle running — M5 first (doc 40 §8)".into(),
+            ));
+        }
+        if !self.retracted && !self.machine.tool_change_retracts {
+            self.findings.push(Finding::new(
+                n,
+                Severity::Error,
+                "Tool change without a full X retract — the turret sweeps a wide circle (doc 40 §8)"
+                    .into(),
+            ));
+        }
+    }
+
+    fn check_motion(&mut self, n: usize, w: &LineWords) {
+        let x = w.vals.get(&'X').copied();
+        let z = w.vals.get(&'Z').copied();
+        let has_motion_axis = x.is_some() || z.is_some();
+        let not_a_move = [10.0, 28.0, 30.0, 92.0, 43.0, 43.1]
+            .iter()
+            .any(|g| w.has_g(*g));
+        if !has_motion_axis || not_a_move || self.in_sub {
+            return;
+        }
+        let g53 = w.has_g(53.0);
+        let x_retract_value = self.machine.x_retract * if self.diameter { 2.0 } else { 1.0 };
+        if !self.seen_motion {
+            self.seen_motion = true;
+            self.check_first_move(n, g53, x, x_retract_value);
+        }
+        if let Some(x) = x {
+            self.retracted = g53 && x >= x_retract_value - TOL;
+        }
+        self.last_motion = Some((n, g53, x, z, x_retract_value));
+    }
+
+    fn check_first_move(&mut self, n: usize, g53: bool, x: Option<f64>, x_retract_value: f64) {
+        let full = g53 && x.is_some_and(|x| x >= x_retract_value - TOL);
+        if full {
+            return;
+        }
+        let hint = format!("G53 G0 X{}", py::g(x_retract_value));
+        let half =
+            self.diameter && g53 && x.is_some_and(|x| (x - self.machine.x_retract).abs() < TOL);
+        let msg = if half {
+            format!(
+                "First move retracts only half way: under G7 an X value is a \
+                 diameter, so the full retract is {hint}"
+            )
+        } else {
+            format!("First move is not a full X retract — open with {hint} (doc 50 §8)")
+        };
+        self.findings.push(Finding::new(n, Severity::Error, msg));
+    }
+}
+
 /// Scans a program for the mistakes the docs single out.
 ///
 /// Tracks just enough modal state to be right about the one trap that
@@ -437,171 +656,32 @@ pub fn preflight(text: &str, belt: Belt, machine: &Machine) -> Vec<Finding> {
         }
     }
 
-    let mut diameter = false;
-    let mut metric_seen = false;
-    let mut css = false;
-    let mut spindle_on = false;
-    let mut s_active = 0.0_f64;
-    let mut seen_motion = false;
-    let mut retracted = false; // X is known to be fully retracted
-                               // (line, is_g53, x, z, full X retract value) of the last motion line.
-    let mut last_motion: Option<LastMotion> = None;
-    let mut in_sub = false;
     let (lo, hi) = machine.belt_range(belt);
-
+    let mut scan = Scan {
+        machine,
+        belt,
+        lo,
+        hi,
+        findings,
+        diameter: false,
+        metric_seen: false,
+        css: false,
+        spindle_on: false,
+        s_active: 0.0,
+        seen_motion: false,
+        retracted: false,
+        last_motion: None,
+        in_sub: false,
+    };
     for (index, raw) in lines.iter().enumerate() {
-        let n = index + 1;
-        let code = code_part(raw);
-        if code.is_empty() {
-            continue;
-        }
-        if is_oword(&code) {
-            // Subroutine bodies run wherever they are called from; their
-            // moves are not "the first move of the program".
-            if code.contains("ENDSUB") {
-                in_sub = false;
-            } else if py::split_whitespace(&code).any(|w| w == "SUB") {
-                in_sub = true;
-            }
-            continue;
-        }
-
-        let words = words(&code);
-        let gs: Vec<f64> = words
-            .iter()
-            .filter(|(l, _)| *l == 'G')
-            .map(|w| w.1)
-            .collect();
-        let ms: Vec<f64> = words
-            .iter()
-            .filter(|(l, _)| *l == 'M')
-            .map(|w| w.1)
-            .collect();
-        // A dict: the last word of a letter wins.
-        let mut vals: BTreeMap<char, f64> = BTreeMap::new();
-        for (l, v) in &words {
-            if *l != 'G' && *l != 'M' {
-                vals.insert(*l, *v);
-            }
-        }
-        let has_g = |v: f64| gs.contains(&v);
-        let has_m = |v: f64| ms.contains(&v);
-
-        if has_g(21.0) {
-            metric_seen = true;
-        }
-        if has_g(20.0) {
-            findings.push(Finding::new(
-                n,
-                Warning,
-                "G20 inches — house style is millimetres (G21)".into(),
-            ));
-        }
-        if has_g(7.0) {
-            diameter = true;
-        }
-        if has_g(8.0) {
-            diameter = false;
-        }
-        if has_g(96.0) {
-            css = true;
-        }
-        if has_g(97.0) {
-            css = false;
-        }
-
-        if let Some(&s) = vals.get(&'S') {
-            s_active = s;
-            if !css && s_active > 0.0 && !(f64::from(lo) <= s_active && s_active <= f64::from(hi)) {
-                findings.push(Finding::new(
-                    n,
-                    Error,
-                    format!(
-                        "S{} is outside belt {} ({}–{} rpm)",
-                        py::g(s_active),
-                        belt.0,
-                        lo,
-                        hi
-                    ),
-                ));
-            }
-        }
-
-        if has_m(3.0) || has_m(4.0) {
-            spindle_on = true;
-        }
-        if has_m(5.0) || has_m(2.0) || has_m(30.0) {
-            spindle_on = false;
-        }
-
-        // Port note: like the Python, this compares the last S word even
-        // under G96, where S is a surface speed rather than rpm.
-        if (has_g(33.0) || has_g(33.1) || has_g(76.0))
-            && s_active > f64::from(machine.threading_max_rpm)
-        {
-            findings.push(Finding::new(
-                n,
-                Error,
-                format!(
-                    "Threading with S{} — the limit is {} rpm",
-                    py::g(s_active),
-                    machine.threading_max_rpm
-                ),
-            ));
-        }
-
-        if has_m(6.0) {
-            if spindle_on {
-                findings.push(Finding::new(
-                    n,
-                    Error,
-                    "Tool change with the spindle running — M5 first (doc 40 §8)".into(),
-                ));
-            }
-            if !retracted && !machine.tool_change_retracts {
-                findings.push(Finding::new(
-                    n,
-                    Error,
-                    "Tool change without a full X retract — the turret sweeps a wide circle (doc 40 §8)"
-                        .into(),
-                ));
-            }
-        }
-
-        let x = vals.get(&'X').copied();
-        let z = vals.get(&'Z').copied();
-        let has_motion_axis = x.is_some() || z.is_some();
-        let not_a_move = [10.0, 28.0, 30.0, 92.0, 43.0, 43.1]
-            .iter()
-            .any(|g| has_g(*g));
-        let moves = has_motion_axis && !not_a_move;
-        if moves && !in_sub {
-            let g53 = has_g(53.0);
-            let x_retract_value = machine.x_retract * if diameter { 2.0 } else { 1.0 };
-            if !seen_motion {
-                seen_motion = true;
-                let full = g53 && x.is_some_and(|x| x >= x_retract_value - TOL);
-                if !full {
-                    let hint = format!("G53 G0 X{}", py::g(x_retract_value));
-                    let half =
-                        diameter && g53 && x.is_some_and(|x| (x - machine.x_retract).abs() < TOL);
-                    let msg = if half {
-                        format!(
-                            "First move retracts only half way: under G7 an X value is a \
-                             diameter, so the full retract is {hint}"
-                        )
-                    } else {
-                        format!("First move is not a full X retract — open with {hint} (doc 50 §8)")
-                    };
-                    findings.push(Finding::new(n, Error, msg));
-                }
-            }
-            if let Some(x) = x {
-                retracted = g53 && x >= x_retract_value - TOL;
-            }
-            last_motion = Some((n, g53, x, z, x_retract_value));
-        }
+        scan.line(index + 1, raw);
     }
+    let Scan {
+        mut findings,
+        metric_seen,
+        last_motion,
+        ..
+    } = scan;
 
     if !metric_seen {
         findings.push(Finding::new(

@@ -188,6 +188,76 @@ def collect_response(ser, log, timeout, idle_gap=0.3):
     return bytes(buf)
 
 
+def checklist_acknowledged(args):
+    print(CHECKLIST)
+    try:
+        ack = input('Type "I UNDERSTAND" (exactly) to open %s: ' % args.port)
+    except (EOFError, KeyboardInterrupt):
+        print("\naborted before opening the port.")
+        return False
+    if ack.strip() != "I UNDERSTAND":
+        print("checklist not acknowledged — nothing was sent.")
+        return False
+    return True
+
+
+def open_serial(serial, args):
+    return serial.Serial(
+        port=args.port, baudrate=args.baud,
+        bytesize=serial.SEVENBITS if args.framing[0] == "7"
+        else serial.EIGHTBITS,
+        parity={"N": serial.PARITY_NONE, "E": serial.PARITY_EVEN,
+                "O": serial.PARITY_ODD}[args.framing[1].upper()],
+        stopbits=serial.STOPBITS_TWO if args.framing[2] == "2"
+        else serial.STOPBITS_ONE,
+        rtscts=False, xonxoff=False, timeout=0.05)
+
+
+def ask_probe(log, pid, tier, data, desc):
+    """Prompt for one probe; returns "quit", "skip" or "send"."""
+    print()
+    label = "MOTION-ADJACENT " if tier == 2 else ""
+    log.write("-- next probe: %s (%stier %d) — %s"
+              % (pid, label, tier, desc))
+    log.write("--   would send: %s" % fmt_bytes(data))
+    try:
+        answer = input("   Enter=send, s=skip, q=quit > ").strip()
+    except EOFError:
+        answer = "q"
+    if answer == "q":
+        log.write("-- stopped by user before probe %s." % pid)
+        return "quit"
+    if answer == "s":
+        log.write("-- skipped %s." % pid)
+        return "skip"
+    if tier == 2:
+        try:
+            confirm = input('   This probe can command the machine. '
+                            'Type the probe id ("%s") to confirm: '
+                            % pid).strip()
+        except EOFError:
+            confirm = ""
+        if confirm != pid:
+            log.write("-- not confirmed; skipped %s." % pid)
+            return "skip"
+    return "send"
+
+
+def send_probe(ser, log, args, pid, data):
+    ser.reset_input_buffer()
+    log.write("-- modem before: %s" % modem_state(ser))
+    ser.write(data)
+    ser.flush()
+    log.write("TX %s" % fmt_bytes(data))
+    resp = collect_response(ser, log, args.timeout)
+    log.write("-- modem after:  %s" % modem_state(ser))
+    if resp:
+        log.write("-- probe %s: %d byte(s) received." % (pid, len(resp)))
+    else:
+        log.write("-- probe %s: silence (%.1fs)." % (pid, args.timeout))
+    time.sleep(args.settle)
+
+
 def run_probes(args, selected):
     try:
         import serial
@@ -198,28 +268,13 @@ def run_probes(args, selected):
         print("(--dry-run and --list work without it.)")
         return 1
 
-    print(CHECKLIST)
-    try:
-        ack = input('Type "I UNDERSTAND" (exactly) to open %s: ' % args.port)
-    except (EOFError, KeyboardInterrupt):
-        print("\naborted before opening the port.")
-        return 1
-    if ack.strip() != "I UNDERSTAND":
-        print("checklist not acknowledged — nothing was sent.")
+    if not checklist_acknowledged(args):
         return 1
 
     log = Log(args.transcript)
     print("transcript: %s" % args.transcript)
     try:
-        ser = serial.Serial(
-            port=args.port, baudrate=args.baud,
-            bytesize=serial.SEVENBITS if args.framing[0] == "7"
-            else serial.EIGHTBITS,
-            parity={"N": serial.PARITY_NONE, "E": serial.PARITY_EVEN,
-                    "O": serial.PARITY_ODD}[args.framing[1].upper()],
-            stopbits=serial.STOPBITS_TWO if args.framing[2] == "2"
-            else serial.STOPBITS_ONE,
-            rtscts=False, xonxoff=False, timeout=0.05)
+        ser = open_serial(serial, args)
     except (OSError, serial.SerialException) as e:
         log.write("could not open %s: %s" % (args.port, e))
         log.close()
@@ -232,47 +287,13 @@ def run_probes(args, selected):
     ran = 0
     try:
         for pid, tier, data, desc in selected:
-            print()
-            label = "MOTION-ADJACENT " if tier == 2 else ""
-            log.write("-- next probe: %s (%stier %d) — %s"
-                      % (pid, label, tier, desc))
-            log.write("--   would send: %s" % fmt_bytes(data))
-            try:
-                answer = input("   Enter=send, s=skip, q=quit > ").strip()
-            except EOFError:
-                answer = "q"
-            if answer == "q":
-                log.write("-- stopped by user before probe %s." % pid)
+            decision = ask_probe(log, pid, tier, data, desc)
+            if decision == "quit":
                 break
-            if answer == "s":
-                log.write("-- skipped %s." % pid)
+            if decision == "skip":
                 continue
-            if tier == 2:
-                try:
-                    confirm = input('   This probe can command the machine. '
-                                    'Type the probe id ("%s") to confirm: '
-                                    % pid).strip()
-                except EOFError:
-                    confirm = ""
-                if confirm != pid:
-                    log.write("-- not confirmed; skipped %s." % pid)
-                    continue
-
-            ser.reset_input_buffer()
-            log.write("-- modem before: %s" % modem_state(ser))
-            ser.write(data)
-            ser.flush()
-            log.write("TX %s" % fmt_bytes(data))
-            resp = collect_response(ser, log, args.timeout)
-            log.write("-- modem after:  %s" % modem_state(ser))
-            if resp:
-                log.write("-- probe %s: %d byte(s) received." % (pid,
-                                                                 len(resp)))
-            else:
-                log.write("-- probe %s: silence (%.1fs)." % (pid,
-                                                             args.timeout))
+            send_probe(ser, log, args, pid, data)
             ran += 1
-            time.sleep(args.settle)
     except KeyboardInterrupt:
         log.write("-- Ctrl-C: sending advisory stop (0x18) and closing.")
         try:

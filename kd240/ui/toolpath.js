@@ -79,6 +79,29 @@ export function gridPitchMm(pxPerMm, targetPx = 80) {
 const fmt = (v) =>
   Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 1 ? String(+v.toFixed(1)) : String(+v.toFixed(2));
 
+function segmentStyle(kind, done) {
+  if (kind === "rapid") {
+    return { color: done ? COLORS.rapidDone : COLORS.rapidPending, dash: [5, 5] };
+  }
+  if (kind === "thread") {
+    return { color: done ? COLORS.threadDone : COLORS.threadPending, dash: [8, 2, 2, 2] };
+  }
+  return { color: done ? COLORS.feedDone : COLORS.feedPending, dash: [] };
+}
+
+function segmentLineWidth(kind, active) {
+  if (kind === "rapid") return 1;
+  return active ? 2.5 : 1.75;
+}
+
+function segmentPoints(seg, pxPerMm) {
+  if (seg.kind === "arc") return tessellateArc(seg, pxPerMm);
+  return [
+    { z: seg.z0, x: seg.x0 },
+    { z: seg.z1, x: seg.x1 },
+  ];
+}
+
 export class ToolpathView {
   constructor(canvas) {
     this.canvas = canvas;
@@ -227,26 +250,12 @@ export class ToolpathView {
     for (const seg of this.backplot.segments) {
       const done = seg.line <= this.executedThrough;
       const active = seg.line === this.currentLine;
-      let color = done ? COLORS.feedDone : COLORS.feedPending;
-      let dash = [];
-      if (seg.kind === "rapid") {
-        color = done ? COLORS.rapidDone : COLORS.rapidPending;
-        dash = [5, 5];
-      } else if (seg.kind === "thread") {
-        color = done ? COLORS.threadDone : COLORS.threadPending;
-        dash = [8, 2, 2, 2];
-      }
-      ctx.strokeStyle = color;
-      ctx.lineWidth = seg.kind === "rapid" ? 1 : active ? 2.5 : 1.75;
-      ctx.setLineDash(dash);
+      const style = segmentStyle(seg.kind, done);
+      ctx.strokeStyle = style.color;
+      ctx.lineWidth = segmentLineWidth(seg.kind, active);
+      ctx.setLineDash(style.dash);
       ctx.beginPath();
-      const pts =
-        seg.kind === "arc"
-          ? tessellateArc(seg, this.view.pxPerMm)
-          : [
-              { z: seg.z0, x: seg.x0 },
-              { z: seg.z1, x: seg.x1 },
-            ];
+      const pts = segmentPoints(seg, this.view.pxPerMm);
       pts.forEach((p, i) => {
         const q = this.s(p.z, flip * p.x, w, h);
         if (i === 0) ctx.moveTo(q.sx, q.sy);

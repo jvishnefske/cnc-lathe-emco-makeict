@@ -84,6 +84,30 @@ class LogError(ValueError):
     pass
 
 
+def _parse_line(i, line, cur, hexbuf, messages):
+    """Advance the parser by one non-blank line; returns the new (cur, hexbuf)."""
+    m = _HEADER.match(line)
+    if m:
+        if cur is not None:
+            _finish(cur, hexbuf, messages)
+        cur = {"dir": "out" if m["dir"] == "O" else "in",
+               "nr": int(m["nr"]), "t": float(m["t"]), "line": i}
+        return cur, None
+    if cur is None:
+        raise LogError(f"line {i}: text before the first message header: {line!r}")
+    if hexbuf is None:
+        m = _FIELDS.match(line)
+        if not m:
+            raise LogError(f"line {i}: expected the L=/Z=/Q= line: {line!r}")
+        cur["fields"] = m
+        return cur, bytearray()
+    m = _HEX.match(line)
+    if not m:
+        raise LogError(f"line {i}: expected hex payload: {line!r}")
+    hexbuf += bytes.fromhex(m[1].replace("  ", " "))
+    return cur, hexbuf
+
+
 def parse(text):
     """Every message in a recording, in file order. Raises LogError on a line
     it doesn't understand, with its line number, rather than skipping it."""
@@ -94,27 +118,7 @@ def parse(text):
     for i, line in enumerate(lines, 1):
         if not line.strip() or line.startswith("==="):
             continue
-        m = _HEADER.match(line)
-        if m:
-            if cur is not None:
-                _finish(cur, hexbuf, messages)
-            cur = {"dir": "out" if m["dir"] == "O" else "in",
-                   "nr": int(m["nr"]), "t": float(m["t"]), "line": i}
-            hexbuf = None
-            continue
-        if cur is None:
-            raise LogError(f"line {i}: text before the first message header: {line!r}")
-        if hexbuf is None:
-            m = _FIELDS.match(line)
-            if not m:
-                raise LogError(f"line {i}: expected the L=/Z=/Q= line: {line!r}")
-            cur["fields"] = m
-            hexbuf = bytearray()
-            continue
-        m = _HEX.match(line)
-        if not m:
-            raise LogError(f"line {i}: expected hex payload: {line!r}")
-        hexbuf += bytes.fromhex(m[1].replace("  ", " "))
+        cur, hexbuf = _parse_line(i, line, cur, hexbuf, messages)
     if cur is not None:
         _finish(cur, hexbuf, messages)
     return messages

@@ -100,20 +100,31 @@ impl Block {
     }
 }
 
+/// G-word flags collected while scanning one block.
+#[derive(Default)]
+struct GWords {
+    motion_g: Option<MotionGroup>,
+    /// G76/G78 threading cycles.
+    g76: bool,
+    /// Machine coordinates for this block only.
+    g53: bool,
+    /// Offset-setting block, never a motion.
+    g10: bool,
+}
+
 /// Lex a single source line. Never fails; problems go into `diags`.
 pub fn lex_line(text: &str, line: u32, diags: &mut Vec<Diagnostic>) -> Option<Block> {
     let bytes: Vec<char> = text.chars().collect();
     let mut i = 0usize;
     let mut words = Vec::new();
-    let mut block_skip = false;
     let mut clean = String::new();
 
     // Leading whitespace, then optional block-skip `/`.
     while i < bytes.len() && bytes[i].is_whitespace() {
         i += 1;
     }
-    if i < bytes.len() && bytes[i] == '/' {
-        block_skip = true;
+    let block_skip = i < bytes.len() && bytes[i] == '/';
+    if block_skip {
         i += 1;
     }
 
@@ -121,93 +132,29 @@ pub fn lex_line(text: &str, line: u32, diags: &mut Vec<Diagnostic>) -> Option<Bl
         let c = bytes[i];
         if c.is_whitespace() {
             i += 1;
-            continue;
-        }
-        if c == ';' {
+        } else if c == ';' {
             break; // comment to end of line
-        }
-        if c == '(' {
-            // Parenthesis comment (no nesting in this dialect).
-            let start = i;
-            i += 1;
-            while i < bytes.len() && bytes[i] != ')' {
-                i += 1;
+        } else if c == '(' {
+            match skip_paren_comment(&bytes, i) {
+                Some(next) => i = next,
+                None => {
+                    diags.push(Diagnostic::warning(line, i as u32, "unclosed '(' comment"));
+                    break;
+                }
             }
-            if i >= bytes.len() {
-                diags.push(Diagnostic::warning(
-                    line,
-                    start as u32,
-                    "unclosed '(' comment",
-                ));
-                break;
-            }
-            i += 1; // consume ')'
-            continue;
-        }
-        if c == '%' {
+        } else if c == '%' {
             // Program start/end marker: ignore the rest of the line.
             i = bytes.len();
-            continue;
-        }
-        if c.is_ascii_alphabetic() {
-            let letter = c.to_ascii_uppercase();
-            let col = i as u32;
+        } else if c.is_ascii_alphabetic() {
+            i = lex_word(&bytes, i, line, diags, &mut words, &mut clean);
+        } else {
+            diags.push(Diagnostic::error(
+                line,
+                i as u32,
+                format!("unexpected character '{c}'"),
+            ));
             i += 1;
-            // Optional sign, digits, optional decimal part.
-            let num_start = i;
-            if i < bytes.len() && (bytes[i] == '+' || bytes[i] == '-') {
-                i += 1;
-            }
-            let mut saw_digit = false;
-            while i < bytes.len() && bytes[i].is_ascii_digit() {
-                i += 1;
-                saw_digit = true;
-            }
-            if i < bytes.len() && bytes[i] == '.' {
-                i += 1;
-                while i < bytes.len() && bytes[i].is_ascii_digit() {
-                    i += 1;
-                    saw_digit = true;
-                }
-            }
-            if !saw_digit {
-                diags.push(Diagnostic::error(
-                    line,
-                    col,
-                    format!("word '{letter}' has no number"),
-                ));
-                continue;
-            }
-            let num_text: String = bytes[num_start..i].iter().collect();
-            match num_text.parse::<f64>() {
-                Ok(v) if v.is_finite() => {
-                    if !clean.is_empty() {
-                        clean.push(' ');
-                    }
-                    clean.push(letter);
-                    clean.push_str(&num_text);
-                    words.push(Word {
-                        letter,
-                        value: v,
-                        column: col,
-                    });
-                }
-                _ => {
-                    diags.push(Diagnostic::error(
-                        line,
-                        col,
-                        format!("bad number '{num_text}' after '{letter}'"),
-                    ));
-                }
-            }
-            continue;
         }
-        diags.push(Diagnostic::error(
-            line,
-            i as u32,
-            format!("unexpected character '{c}'"),
-        ));
-        i += 1;
     }
 
     if words.is_empty() && !block_skip {
@@ -219,6 +166,80 @@ pub fn lex_line(text: &str, line: u32, diags: &mut Vec<Diagnostic>) -> Option<Bl
         block_skip,
         clean,
     })
+}
+
+/// Skip a parenthesis comment starting at `start` (no nesting in this
+/// dialect). Returns the index after `)`, or `None` when unclosed.
+fn skip_paren_comment(bytes: &[char], start: usize) -> Option<usize> {
+    let close = bytes[start + 1..].iter().position(|&c| c == ')')?;
+    Some(start + 1 + close + 1)
+}
+
+/// Scan an optional sign, digits and optional decimal part from `i`.
+/// Returns the end index and whether any digit was seen.
+fn scan_number(bytes: &[char], mut i: usize) -> (usize, bool) {
+    if i < bytes.len() && (bytes[i] == '+' || bytes[i] == '-') {
+        i += 1;
+    }
+    let mut saw_digit = false;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+        saw_digit = true;
+    }
+    if i < bytes.len() && bytes[i] == '.' {
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            i += 1;
+            saw_digit = true;
+        }
+    }
+    (i, saw_digit)
+}
+
+/// Lex the word whose letter is at `start`; returns the index after it.
+fn lex_word(
+    bytes: &[char],
+    start: usize,
+    line: u32,
+    diags: &mut Vec<Diagnostic>,
+    words: &mut Vec<Word>,
+    clean: &mut String,
+) -> usize {
+    let letter = bytes[start].to_ascii_uppercase();
+    let col = start as u32;
+    let num_start = start + 1;
+    let (end, saw_digit) = scan_number(bytes, num_start);
+    if !saw_digit {
+        diags.push(Diagnostic::error(
+            line,
+            col,
+            format!("word '{letter}' has no number"),
+        ));
+        return end;
+    }
+    let num_text: String = bytes[num_start..end].iter().collect();
+    match num_text.parse::<f64>() {
+        Ok(v) if v.is_finite() => {
+            if !clean.is_empty() {
+                clean.push(' ');
+            }
+            clean.push(letter);
+            clean.push_str(&num_text);
+            words.push(Word {
+                letter,
+                value: v,
+                column: col,
+            });
+        }
+        _ => {
+            diags.push(Diagnostic::error(
+                line,
+                col,
+                format!("bad number '{num_text}' after '{letter}'"),
+            ));
+        }
+    }
+    end
 }
 
 // ---------------------------------------------------------------------------
@@ -441,18 +462,53 @@ impl ModalState {
         let line = block.line;
 
         // --- Non-motion G codes first (units affect coordinates in the same block).
-        let mut motion_g: Option<MotionGroup> = None;
-        let mut g76 = false; // set for the G76/G78 threading cycles
-        let mut g53 = false; // machine coordinates for this block only
-        let mut g10 = false; // offset-setting block, never a motion
+        let gw = self.apply_g_words(block, line, diags);
+        let k = self.unit_factor();
+
+        self.apply_simple_words(block, line, k, &mut fx, diags);
+        self.apply_m_words(block, line, &mut fx, diags);
+
+        // --- G10 L2: set work offsets (machine coordinates of work zero).
+        if gw.g10 {
+            self.apply_g10(block, line, k, diags);
+            return fx;
+        }
+
+        // --- Motion.
+        if let Some(m) = gw.motion_g {
+            self.motion = m;
+        }
+        if gw.g53 && self.distance == Distance::Incremental {
+            diags.push(Diagnostic::error(
+                line,
+                0,
+                "G53 cannot be used in incremental mode (G91)",
+            ));
+            return fx;
+        }
+        let has_coords = block.has_any_of(&['X', 'Z', 'U', 'W']);
+        if gw.g76 {
+            self.apply_threading_cycle(block, line, gw.g53, has_coords, &mut fx, diags);
+            return fx;
+        }
+        if !has_coords {
+            return fx;
+        }
+        self.apply_motion(block, line, gw.g53, &mut fx, diags);
+        fx
+    }
+
+    /// Process the block's G words, updating modal state.
+    fn apply_g_words(&mut self, block: &Block, line: u32, diags: &mut Vec<Diagnostic>) -> GWords {
+        let mut gw = GWords::default();
         for g in block.all('G') {
             let gi = (g * 10.0).round() as i64; // G84.5-safe integer form (x10)
             match gi {
-                0 => motion_g = Some(MotionGroup::Rapid),
-                10 => motion_g = Some(MotionGroup::Linear),
-                100 => g10 = true,
-                20 => motion_g = Some(MotionGroup::ArcCw),
-                30 => motion_g = Some(MotionGroup::ArcCcw),
+                0 => gw.motion_g = Some(MotionGroup::Rapid),
+                10 => gw.motion_g = Some(MotionGroup::Linear),
+                100 => gw.g10 = true,
+                20 => gw.motion_g = Some(MotionGroup::ArcCw),
+                30 => gw.motion_g = Some(MotionGroup::ArcCcw),
                 40 => {} // dwell: no geometric effect
                 70 => self.diameter_mode = true,
                 80 => self.diameter_mode = false,
@@ -462,11 +518,11 @@ impl ModalState {
                 200 => self.units = Units::Inch,
                 210 => self.units = Units::Mm,
                 280 => {} // reference return: handled by machine/session, not geometry
-                330 => motion_g = Some(MotionGroup::Thread),
+                330 => gw.motion_g = Some(MotionGroup::Thread),
                 400 | 410 | 420 => {} // tool nose comp: accepted, not modeled
-                530 => g53 = true,
+                530 => gw.g53 = true,
                 540..=590 if gi % 10 == 0 => self.work_offset = (gi / 10) as u8,
-                760 | 780 => g76 = true, // G76/G78: two-block threading cycle
+                760 | 780 => gw.g76 = true, // G76/G78: two-block threading cycle
                 900 => self.distance = Distance::Absolute,
                 910 => self.distance = Distance::Incremental,
                 940 => self.feed_mode = FeedMode::UnitsPerMin,
@@ -485,9 +541,18 @@ impl ModalState {
                 }
             }
         }
-        let k = self.unit_factor();
+        gw
+    }
 
-        // --- Simple address words.
+    /// F, S and T words.
+    fn apply_simple_words(
+        &mut self,
+        block: &Block,
+        line: u32,
+        k: f64,
+        fx: &mut BlockEffects,
+        diags: &mut Vec<Diagnostic>,
+    ) {
         if let Some(f) = block.word('F') {
             if f < 0.0 {
                 diags.push(Diagnostic::error(line, 0, "negative feed rate"));
@@ -503,23 +568,40 @@ impl ModalState {
             }
         }
         if let Some(t) = block.word('T') {
-            // Fanuc lathe convention: Txxyy = station xx, offset yy. Plain "T3"
-            // is accepted as station 3, offset 3.
-            let ti = t.round() as i64;
-            if ti < 0 {
-                diags.push(Diagnostic::error(line, 0, "negative tool number"));
-            } else if ti >= 100 {
-                self.tool = (ti / 100) as u32;
-                self.tool_offset = (ti % 100) as u32;
-                fx.tool_change = Some(self.tool);
-            } else {
-                self.tool = ti as u32;
-                self.tool_offset = ti as u32;
-                fx.tool_change = Some(self.tool);
-            }
+            self.apply_tool_word(t, line, fx, diags);
         }
+    }
 
-        // --- M codes.
+    fn apply_tool_word(
+        &mut self,
+        t: f64,
+        line: u32,
+        fx: &mut BlockEffects,
+        diags: &mut Vec<Diagnostic>,
+    ) {
+        // Fanuc lathe convention: Txxyy = station xx, offset yy. Plain "T3"
+        // is accepted as station 3, offset 3.
+        let ti = t.round() as i64;
+        if ti < 0 {
+            diags.push(Diagnostic::error(line, 0, "negative tool number"));
+        } else if ti >= 100 {
+            self.tool = (ti / 100) as u32;
+            self.tool_offset = (ti % 100) as u32;
+            fx.tool_change = Some(self.tool);
+        } else {
+            self.tool = ti as u32;
+            self.tool_offset = ti as u32;
+            fx.tool_change = Some(self.tool);
+        }
+    }
+
+    fn apply_m_words(
+        &mut self,
+        block: &Block,
+        line: u32,
+        fx: &mut BlockEffects,
+        diags: &mut Vec<Diagnostic>,
+    ) {
         for m in block.all('M') {
             match m.round() as i64 {
                 0 | 1 => {} // program stop / optional stop: sender-level concern
@@ -544,86 +626,85 @@ impl ModalState {
                 }
             }
         }
+    }
 
-        // --- G10 L2: set work offsets (machine coordinates of work zero).
-        // The X/Z words here are offset data, never a motion target. Diameter
-        // mode applies to the X word, exactly as it does for moves.
-        if g10 {
-            let l = block.word('L').map(|v| v.round() as i64);
-            if l == Some(2) || l.is_none() {
-                if l.is_none() {
-                    diags.push(Diagnostic::warning(
-                        line,
-                        0,
-                        "G10 without L word; assuming L2 (set work offset)",
-                    ));
-                }
-                let xdiv = if self.diameter_mode { 2.0 } else { 1.0 };
-                if let Some(x) = block.word('X') {
-                    self.off_x = x * k / xdiv;
-                }
-                if let Some(z) = block.word('Z') {
-                    self.off_z = z * k;
-                }
-            } else {
+    /// G10 L2: the X/Z words here are offset data, never a motion target.
+    /// Diameter mode applies to the X word, exactly as it does for moves.
+    fn apply_g10(&mut self, block: &Block, line: u32, k: f64, diags: &mut Vec<Diagnostic>) {
+        let l = block.word('L').map(|v| v.round() as i64);
+        if l == Some(2) || l.is_none() {
+            if l.is_none() {
                 diags.push(Diagnostic::warning(
                     line,
                     0,
-                    format!("unsupported G10 L{} form; block ignored", l.unwrap_or(-1)),
+                    "G10 without L word; assuming L2 (set work offset)",
                 ));
             }
-            return fx;
-        }
-
-        // --- Motion.
-        if let Some(m) = motion_g {
-            self.motion = m;
-        }
-        if g53 && self.distance == Distance::Incremental {
-            diags.push(Diagnostic::error(
+            let xdiv = if self.diameter_mode { 2.0 } else { 1.0 };
+            if let Some(x) = block.word('X') {
+                self.off_x = x * k / xdiv;
+            }
+            if let Some(z) = block.word('Z') {
+                self.off_z = z * k;
+            }
+        } else {
+            diags.push(Diagnostic::warning(
                 line,
                 0,
-                "G53 cannot be used in incremental mode (G91)",
+                format!("unsupported G10 L{} form; block ignored", l.unwrap_or(-1)),
             ));
-            return fx;
         }
-        let has_coords = block.has_any_of(&['X', 'Z', 'U', 'W']);
-        if g76 {
-            // The control's threading cycles (G76 / G78 - the EMCO manual
-            // documents the G78 two-block format) are multi-pass. We model
-            // only the programmed X/Z endpoint as a single thread pass so the
-            // backplot shows *something* sensible.
-            if has_coords {
-                diags.push(Diagnostic::warning(
-                    line,
-                    0,
-                    "threading cycle simplified to a single thread pass",
-                ));
-                self.warn_thread_rpm(line, diags);
-                let (x1, z1) = self.resolve_target(block, g53);
-                fx.motion = Some(MotionCmd {
-                    kind: MoveKind::Thread,
-                    x0: self.x,
-                    z0: self.z,
-                    x1,
-                    z1,
-                    feed_mm_min: self.feed_mm_min(),
-                });
-                self.x = x1;
-                self.z = z1;
-            } else {
-                diags.push(Diagnostic::warning(
-                    line,
-                    0,
-                    "threading cycle parameter block ignored (cycle not modeled)",
-                ));
-            }
-            return fx;
-        }
-        if !has_coords {
-            return fx;
-        }
+    }
 
+    /// The control's threading cycles (G76 / G78 - the EMCO manual
+    /// documents the G78 two-block format) are multi-pass. We model
+    /// only the programmed X/Z endpoint as a single thread pass so the
+    /// backplot shows *something* sensible.
+    fn apply_threading_cycle(
+        &mut self,
+        block: &Block,
+        line: u32,
+        g53: bool,
+        has_coords: bool,
+        fx: &mut BlockEffects,
+        diags: &mut Vec<Diagnostic>,
+    ) {
+        if !has_coords {
+            diags.push(Diagnostic::warning(
+                line,
+                0,
+                "threading cycle parameter block ignored (cycle not modeled)",
+            ));
+            return;
+        }
+        diags.push(Diagnostic::warning(
+            line,
+            0,
+            "threading cycle simplified to a single thread pass",
+        ));
+        self.warn_thread_rpm(line, diags);
+        let (x1, z1) = self.resolve_target(block, g53);
+        fx.motion = Some(MotionCmd {
+            kind: MoveKind::Thread,
+            x0: self.x,
+            z0: self.z,
+            x1,
+            z1,
+            feed_mm_min: self.feed_mm_min(),
+        });
+        self.x = x1;
+        self.z = z1;
+    }
+
+    /// A programmed move to the block's target using the modal motion group.
+    fn apply_motion(
+        &mut self,
+        block: &Block,
+        line: u32,
+        g53: bool,
+        fx: &mut BlockEffects,
+        diags: &mut Vec<Diagnostic>,
+    ) {
         let (x1, z1) = self.resolve_target(block, g53);
         let (x0, z0) = (self.x, self.z);
 
@@ -680,7 +761,6 @@ impl ModalState {
         }
         self.x = x1;
         self.z = z1;
-        fx
     }
 
     /// PC Turn 50: the spindle encoder synchronises threading only up to

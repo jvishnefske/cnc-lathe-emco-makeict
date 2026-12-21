@@ -250,78 +250,100 @@ def run(args):
         return 1
 
     talk = MachineTalk(transport, transcript, args.verbose)
-    started = time.monotonic()
-    sent = 0
+    state = {"sent": 0}
     status = 0
     try:
-        # Drain anything the machine already said (banner, XON...).
-        for line in talk.poll(0.3):
-            print("  machine: %s" % line)
-
-        for i, (n, text) in enumerate(lines, start=1):
-            if args.single_block:
-                try:
-                    input("single block — Enter to send line %d (%r), "
-                          "Ctrl-C to stop: " % (n, text))
-                except EOFError:
-                    print("stdin closed; stopping.")
-                    break
-
-            if not talk.wait_clear_to_send(args.timeout):
-                print("machine held XOFF for %.0fs — stopping." % args.timeout)
-                status = 1
-                break
-
-            payload = text.encode("ascii", "replace") + b"\r"
-            transport.write(payload)
-            transcript.log("TX", payload)
-            pct = 100 * i // total
-            print("[%4d/%d %3d%%] %s" % (i, total, pct, text), end="",
-                  flush=True)
-
-            # Wait for ok / error / ALARM
-            t0 = time.monotonic()
-            acked = False
-            failed = None
-            while time.monotonic() - t0 < args.timeout:
-                for line in talk.poll(0.05):
-                    low = line.lower()
-                    if low == "ok":
-                        acked = True
-                    elif low.startswith("error") or low.startswith("alarm"):
-                        failed = line
-                    elif args.verbose or low.startswith("<"):
-                        print("\n  machine: %s" % line, end="")
-                if acked or failed:
-                    break
-            if failed:
-                print("\nmachine said: %s" % failed)
-                print("stopping (line %d of %s)." % (n, args.file))
-                status = 1
-                break
-            if not acked:
-                print("\nno ack within %.0fs — stopping. (Wrong port? Wrong "
-                      "baud? Machine in alarm?)" % args.timeout)
-                status = 1
-                break
-            sent += 1
-            print("  ok (%.2fs)" % (time.monotonic() - t0))
-
-            if args.settle:
-                time.sleep(args.settle)
-
-        else:
-            elapsed = time.monotonic() - started
-            print("done: %d/%d block(s) sent in %.1fs." % (sent, total,
-                                                           elapsed))
+        status = stream_lines(args, lines, talk, transport, transcript, state)
     except KeyboardInterrupt:
         send_stop(transport, transcript)
         status = 130
     finally:
         transport.close()
-        transcript.log("--", "closed (sent %d/%d)" % (sent, total))
+        transcript.log("--", "closed (sent %d/%d)" % (state["sent"], total))
         transcript.close()
     return status
+
+
+def single_block_confirmed(n, text):
+    try:
+        input("single block — Enter to send line %d (%r), "
+              "Ctrl-C to stop: " % (n, text))
+    except EOFError:
+        print("stdin closed; stopping.")
+        return False
+    return True
+
+
+def wait_for_ack(args, talk):
+    """Wait for ok / error / ALARM; returns (acked, failed, t0)."""
+    t0 = time.monotonic()
+    acked = False
+    failed = None
+    while time.monotonic() - t0 < args.timeout:
+        for line in talk.poll(0.05):
+            low = line.lower()
+            if low == "ok":
+                acked = True
+            elif low.startswith("error") or low.startswith("alarm"):
+                failed = line
+            elif args.verbose or low.startswith("<"):
+                print("\n  machine: %s" % line, end="")
+        if acked or failed:
+            break
+    return acked, failed, t0
+
+
+def send_block(args, talk, transport, transcript, i, n, text, total, state):
+    """Send one block and wait for its ack; an exit status to stop, or None."""
+    payload = text.encode("ascii", "replace") + b"\r"
+    transport.write(payload)
+    transcript.log("TX", payload)
+    pct = 100 * i // total
+    print("[%4d/%d %3d%%] %s" % (i, total, pct, text), end="",
+          flush=True)
+
+    acked, failed, t0 = wait_for_ack(args, talk)
+    if failed:
+        print("\nmachine said: %s" % failed)
+        print("stopping (line %d of %s)." % (n, args.file))
+        return 1
+    if not acked:
+        print("\nno ack within %.0fs — stopping. (Wrong port? Wrong "
+              "baud? Machine in alarm?)" % args.timeout)
+        return 1
+    state["sent"] += 1
+    print("  ok (%.2fs)" % (time.monotonic() - t0))
+    return None
+
+
+def stream_lines(args, lines, talk, transport, transcript, state):
+    total = len(lines)
+    started = time.monotonic()
+    # Drain anything the machine already said (banner, XON...).
+    for line in talk.poll(0.3):
+        print("  machine: %s" % line)
+
+    for i, (n, text) in enumerate(lines, start=1):
+        if args.single_block and not single_block_confirmed(n, text):
+            break
+
+        if not talk.wait_clear_to_send(args.timeout):
+            print("machine held XOFF for %.0fs — stopping." % args.timeout)
+            return 1
+
+        status = send_block(args, talk, transport, transcript, i, n, text,
+                            total, state)
+        if status is not None:
+            return status
+
+        if args.settle:
+            time.sleep(args.settle)
+
+    else:
+        elapsed = time.monotonic() - started
+        print("done: %d/%d block(s) sent in %.1fs." % (state["sent"], total,
+                                                       elapsed))
+    return 0
 
 
 def main():

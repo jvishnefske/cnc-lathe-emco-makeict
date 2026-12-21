@@ -75,13 +75,13 @@ spindle_rpm=driver:spindle_rpm spindle_actual=driver:spindle_actual \
 turret_station=driver:turret_station turret_ready=driver:turret_ready \
 estop=driver:estop motion=driver:motion queue=driver:motion"
 
-[ $# -ge 1 ] && [ $# -le 4 ] || usage
+[[ $# -ge 1 ]] && [[ $# -le 4 ]] || usage
 link=$1 target=${2:-} payload=${3:-} start=${4:-}
 
 case "$link" in usb | lan) ;; *) usage ;; esac
 case "$payload" in "" | physical | process) ;; *) die "payload is physical or process, not '$payload'" ;; esac
 case "$start" in "" | start) ;; *) die "the last argument is 'start' or nothing, not '$start'" ;; esac
-[ -z "$start" ] || [ -n "$payload" ] || usage
+[[ -z "$start" ]] || [[ -n "$payload" ]] || usage
 
 command -v "$MWCTL" >/dev/null 2>&1 \
     || die "no '$MWCTL' on PATH: run inside 'nix develop' (mwctl is built from the pinned middleware), or set MWCTL"
@@ -96,19 +96,19 @@ mw() {
 
 # ------------------------------------------------------------ no target: list
 
-if [ -z "$target" ]; then
-    if [ "$link" = usb ]; then
+if [[ -z "$target" ]]; then
+    if [[ "$link" = usb ]]; then
         say "serial ports (nothing is sent to any of them):"
         found=""
         for dev in /sys/class/tty/ttyUSB* /sys/class/tty/ttyACM*; do
-            [ -e "$dev" ] || continue
+            [[ -e "$dev" ]] || continue
             found=yes
             name=${dev##*/}
             usb=$(readlink -f "$dev/device" 2>/dev/null || true)
             desc=""
             # Walk up to the USB device for its product string.
-            while [ -n "$usb" ] && [ "$usb" != / ]; do
-                if [ -r "$usb/product" ]; then
+            while [[ -n "$usb" ]] && [[ "$usb" != / ]]; do
+                if [[ -r "$usb/product" ]]; then
                     desc="$(cat "$usb/idVendor" 2>/dev/null):$(cat "$usb/idProduct" 2>/dev/null) $(cat "$usb/product")"
                     break
                 fi
@@ -116,7 +116,7 @@ if [ -z "$target" ]; then
             done
             say "  /dev/$name   ${desc:-(no USB description)}"
         done
-        [ -n "$found" ] || say "  none"
+        [[ -n "$found" ]] || say "  none"
         say "then: just deploy usb <port>             (asks the node who it is)"
         say "A port may be the lathe's RS-485 adapter: name only a port you know is a node's."
         say "A board on another machine's USB (the KD240's) is not listed here: see the head of tools/mw-deploy.sh."
@@ -130,27 +130,27 @@ fi
 
 # ------------------------------------------------------------ the link
 
-if [ "$link" = usb ]; then
-    [ -e "$target" ] || die "$target: no such port ('just deploy usb' lists them)"
-    [ -c "$target" ] || die "$target is not a character device, so not a serial port"
+if [[ "$link" = usb ]]; then
+    [[ -e "$target" ]] || die "$target: no such port ('just deploy usb' lists them)"
+    [[ -c "$target" ]] || die "$target is not a character device, so not a serial port"
     args=(--port "$target" --timeout "${MW_USB_TIMEOUT_MS:-300}")
 else
     [[ "$target" =~ ^[0-9a-fA-F]{16}$ ]] \
         || die "'$target' is not a node id (16 hex digits, as 'mwctl info' and 'just deploy lan' print it)"
     target=${target,,}
     endpoint=${EMCO_ZENOH:-}
-    if [ -z "$endpoint" ]; then
+    if [[ -z "$endpoint" ]]; then
         # The scout table's ADDRESS column for this node's row.
         table=$("$MWCTL" scout --seconds "${EMCO_SCOUT_SECONDS:-2}") \
             || die "mwctl scout failed; set EMCO_ZENOH=tcp/<host>:<port>"
         endpoint=$(awk -v n="$target" '$5 == n && $3 != "-" { split($3, a, ","); print a[1]; exit }' <<<"$table")
-        [ -n "$endpoint" ] \
+        [[ -n "$endpoint" ]] \
             || die "node $target was not scouted with an address of its own; set EMCO_ZENOH=tcp/<host>:<port> (the node's listener or its router)"
     fi
     [[ "$endpoint" =~ ^(tcp|tls)/[^[:space:]]+:[0-9]+$ ]] \
         || die "EMCO_ZENOH must be tcp/<host>:<port> or tls/<host>:<port>, not '$endpoint'"
     args=(--zenoh "$endpoint")
-    if [ -n "${EMCO_ZENOH_TLS_DIR:-}" ]; then
+    if [[ -n "${EMCO_ZENOH_TLS_DIR:-}" ]]; then
         args+=(--zenoh-tls-dir "$EMCO_ZENOH_TLS_DIR")
     fi
     args+=(--node "$target" --timeout "${MW_NET_TIMEOUT_MS:-2000}")
@@ -162,15 +162,15 @@ info=$(mw "${args[@]}" info) || die "the node did not answer 'info' (wrong port 
 say "$info"
 node=$(sed -n 's/^node: *\([0-9a-fA-F]\{16\}\).*/\1/p' <<<"$info" | head -n 1)
 node=${node,,}
-[ -n "$node" ] || die "'info' named no node id"
-if [ "$link" = lan ] && [ "$node" != "$target" ]; then
+[[ -n "$node" ]] || die "'info' named no node id"
+if [[ "$link" = lan ]] && [[ "$node" != "$target" ]]; then
     die "asked for node $target, but $node answered"
 fi
 
-if [ -z "$payload" ]; then
+if [[ -z "$payload" ]]; then
     # Read only: what the node is and offers. `trust info` is not served
     # over the mesh (a claim belongs to the serial port).
-    if [ "$link" = usb ]; then
+    if [[ "$link" = usb ]]; then
         mw "${args[@]}" trust info || true
     fi
     mw "${args[@]}" manifest || true
@@ -181,39 +181,39 @@ fi
 # ------------------------------------------------------------ install
 
 image=$wasm_dir/cnc_$payload.wasm
-[ -s "$image" ] || die "$image is missing: run 'just build'"
+[[ -s "$image" ]] || die "$image is missing: run 'just build'"
 
-if [ "$link" = lan ]; then
+if [[ "$link" = lan ]]; then
     "$MWCTL" signer >/dev/null 2>&1 \
         || die "over Zenoh every install and start is signed: set MW_SIGNER (pkcs11:<LABEL> or a key file), see 'mwctl signer'"
 fi
 
 # The confirmation comes before anything is written, so a refused start
 # leaves the node as it was.
-if [ -n "$start" ]; then
+if [[ -n "$start" ]]; then
     say ""
     say "START asked for: node $node will RUN cnc_$payload.wasm."
     say "A physical model on a driver with outputs, or a process model assigned"
     say "such a unit, can command motion, the spindle and the turret."
     answer=${EMCO_DEPLOY_CONFIRM:-}
-    if [ -z "$answer" ]; then
-        [ -t 0 ] || die "start needs the node id typed back; there is no terminal, and EMCO_DEPLOY_CONFIRM is not set"
+    if [[ -z "$answer" ]]; then
+        [[ -t 0 ]] || die "start needs the node id typed back; there is no terminal, and EMCO_DEPLOY_CONFIRM is not set"
         read -rp "Type the node id ($node) to start it: " answer
     fi
-    [ "${answer,,}" = "$node" ] || die "not confirmed ('$answer' is not $node): nothing was sent"
+    [[ "${answer,,}" = "$node" ]] || die "not confirmed ('$answer' is not $node): nothing was sent"
 fi
 
 mw "${args[@]}" upload "$image"
-if [ "$payload" = physical ]; then
+if [[ "$payload" = physical ]]; then
     read -ra binding <<<"${EMCO_BINDING:-$default_binding}"
     mw "${args[@]}" bind "$image" "${binding[@]}"
 fi
-if [ -n "$start" ]; then
+if [[ -n "$start" ]]; then
     mw "${args[@]}" start
 fi
 
 mw "${args[@]}" info
-if [ -n "$start" ]; then
+if [[ -n "$start" ]]; then
     say "deployed and started: cnc_$payload.wasm on node $node"
 else
     say "deployed, NOT started: cnc_$payload.wasm on node $node"

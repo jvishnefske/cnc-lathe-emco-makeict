@@ -27,14 +27,14 @@ bad() { printf 'pin: %s\n' "$*" >&2; fail=1; }
 url='https://github.com/jvishnefske/middleware'
 
 pin=$(sed -n 's|.*url = "github:jvishnefske/middleware/\([0-9a-f]\{40\}\)";.*|\1|p' flake.nix)
-[ -n "$pin" ] || { echo "pin: flake.nix does not pin middleware to a 40-digit commit" >&2; exit 1; }
+[[ -n "$pin" ]] || { echo "pin: flake.nix does not pin middleware to a 40-digit commit" >&2; exit 1; }
 
 # flake.lock: the middleware node's rev (locked and original) and narHash.
 lock=$(awk '/^    "middleware": \{/ { on = 1 } on && /^    \},?$/ { exit } on' flake.lock)
 revs=$(grep -o '"rev": "[0-9a-f]*"' <<<"$lock" | sort -u)
-[ "$revs" = "\"rev\": \"$pin\"" ] || bad "flake.lock holds $(tr '\n' ' ' <<<"$revs"), flake.nix pins $pin (nix flake update middleware)"
+[[ "$revs" = "\"rev\": \"$pin\"" ]] || bad "flake.lock holds $(tr '\n' ' ' <<<"$revs"), flake.nix pins $pin (nix flake update middleware)"
 nar=$(sed -n 's/.*"narHash": "\(sha256-[^"]*\)".*/\1/p' <<<"$lock" | head -n 1)
-[ -n "$nar" ] || bad "flake.lock has no narHash for middleware"
+[[ -n "$nar" ]] || bad "flake.lock has no narHash for middleware"
 
 # nix/middleware-pin.nix: that hash.
 grep -qF "\"$nar\"" nix/middleware-pin.nix \
@@ -54,12 +54,12 @@ done < <(git ls-files '*Cargo.toml')
 locks=0
 while IFS= read -r lockfile; do
     sources=$(grep -o "source = \"git+${url}[^\"]*\"" "$lockfile" | sort -u || true)
-    [ -n "$sources" ] || continue
+    [[ -n "$sources" ]] || continue
     locks=$((locks + 1))
-    [ "$sources" = "source = \"git+$url?rev=$pin#$pin\"" ] \
+    [[ "$sources" = "source = \"git+$url?rev=$pin#$pin\"" ]] \
         || bad "$lockfile: $(tr '\n' ' ' <<<"$sources")(wanted ?rev=$pin#$pin; run cargo update -p middleware there)"
 done < <(git ls-files '*Cargo.lock')
-[ "$locks" -ge 3 ] || bad "only $locks Cargo.lock files name middleware; cnc, kd240 and kd240/fleet must"
+[[ "$locks" -ge 3 ]] || bad "only $locks Cargo.lock files name middleware; cnc, kd240 and kd240/fleet must"
 
-[ "$fail" -eq 0 ] || exit 1
+[[ "$fail" -eq 0 ]] || exit 1
 echo "ok: middleware is $pin in flake.nix, flake.lock, the Cargo manifests and $locks Cargo.lock files; the Nix hash is flake.lock's"

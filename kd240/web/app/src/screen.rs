@@ -10,7 +10,10 @@
 //! browser. Persistent preferences (belt, proven programs, token) go
 //! through [`Prefs`].
 
-use crate::link::*;
+use crate::link::{
+    Axis, Capabilities, Diagnostic, ErrorKind, Incoming, LinkState, MachineEvent, MachineLink,
+    MdiTag, ProgramInfo, Reply, Request, RunState, Status,
+};
 use crate::toolpath::ToolpathView;
 use emco_rules::screen::{
     self as handler, CycleStart, PowerEdge, RunLadder, SpindleAction, SpindleWatch, Wizard,
@@ -797,6 +800,7 @@ impl Screen {
 pub mod tests {
     use super::*;
     use crate::kd240::CAPABILITIES;
+    use crate::link::{ErrorMsg, Position};
 
     /// A link that records what it was sent and replays what it is given.
     #[derive(Default)]

@@ -40,9 +40,9 @@ MWCTL=${MWCTL:-mwctl}
 for tool in "$MWCTL" zenohd z_sub socat just; do
     command -v "$tool" >/dev/null 2>&1 || { echo "deploy-selftest: no '$tool' on PATH (run inside 'nix develop')" >&2; exit 1; }
 done
-[ -x "$node_bin" ] || { echo "deploy-selftest: $node_bin is missing: run 'just build'" >&2; exit 1; }
+[[ -x "$node_bin" ]] || { echo "deploy-selftest: $node_bin is missing: run 'just build'" >&2; exit 1; }
 for p in physical process; do
-    [ -s "cnc/target/wasm32-unknown-unknown/release/cnc_$p.wasm" ] \
+    [[ -s "cnc/target/wasm32-unknown-unknown/release/cnc_$p.wasm" ]] \
         || { echo "deploy-selftest: cnc_$p.wasm is missing: run 'just build'" >&2; exit 1; }
 done
 
@@ -56,11 +56,11 @@ cleanup() {
         for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
         if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null || true; fi
     done
-    if [ "$status" -ne 0 ]; then
+    if [[ "$status" -ne 0 ]]; then
         echo "---- logs ($work)" >&2
         tail -n 15 "$work"/*.log >&2 || true
     fi
-    if [ -n "${EMCO_SELFTEST_KEEP:-}" ]; then echo "kept: $work"; else rm -rf "$work"; fi
+    if [[ -n "${EMCO_SELFTEST_KEEP:-}" ]]; then echo "kept: $work"; else rm -rf "$work"; fi
 }
 trap cleanup EXIT
 
@@ -102,8 +102,8 @@ zenohd -c "$work/zenohd.json5" >"$work/zenohd.log" 2>&1 &
 pids+=($!)
 socat -d -d "pty,raw,echo=0,link=$work/node.tty" "pty,raw,echo=0,link=$work/host.tty" >"$work/socat.log" 2>&1 &
 pids+=($!)
-for _ in $(seq 50); do [ -e "$work/node.tty" ] && [ -e "$work/host.tty" ] && break; sleep 0.1; done
-[ -e "$work/host.tty" ] || fail "socat made no PTY pair"
+for _ in $(seq 50); do [[ -e "$work/node.tty" ]] && [[ -e "$work/host.tty" ]] && break; sleep 0.1; done
+[[ -e "$work/host.tty" ]] || fail "socat made no PTY pair"
 port=$work/host.tty
 
 # MW_PORT: each node's own HTTP port (the runner's; 8080 otherwise, and two
@@ -120,9 +120,9 @@ pids+=($!)
 
 lan=(--zenoh "$router" --timeout 2000)
 for _ in $(seq 100); do
-    [ "$(status_of --port "$port" --timeout 300)" = empty ] \
-        && [ "$(status_of "${lan[@]}" --node "$process")" = empty ] \
-        && [ "$(status_of "${lan[@]}" --node "$unit")" = empty ] && break
+    [[ "$(status_of --port "$port" --timeout 300)" = empty ]] \
+        && [[ "$(status_of "${lan[@]}" --node "$process")" = empty ]] \
+        && [[ "$(status_of "${lan[@]}" --node "$unit")" = empty ]] && break
     sleep 0.2
 done
 grep -q "driver sim" "$work/unit.log" || fail "the unit node did not start with the sim driver"
@@ -132,7 +132,7 @@ export EMCO_ZENOH=$router
 
 step "usb: the node says who it is, and nothing is written"
 deploy usb "$port"
-[ "$rc" -eq 0 ] || fail "exit $rc"
+[[ "$rc" -eq 0 ]] || fail "exit $rc"
 expect "node:             $unit"
 expect "payload status:   empty"
 expect "unclaimed"
@@ -140,22 +140,22 @@ expect "control modules:  10 points" "the manifest names the sim driver's points
 
 step "usb: install the physical payload and its binding; nothing starts"
 deploy usb "$port" physical
-[ "$rc" -eq 0 ] || fail "exit $rc"
+[[ "$rc" -eq 0 ]] || fail "exit $rc"
 expect "installed "
 expect "queue: driver point motion" "the binding resolved against the driver"
 expect "deployed, NOT started"
-[ "$(status_of --port "$port" --timeout 300)" = stopped ] || fail "the payload is not 'stopped'"
+[[ "$(status_of --port "$port" --timeout 300)" = stopped ]] || fail "the payload is not 'stopped'"
 
 step "usb: start is refused without the node id, and the node is left as it was"
 deploy usb "$port" physical start
-[ "$rc" -ne 0 ] || fail "start went ahead unconfirmed"
+[[ "$rc" -ne 0 ]] || fail "start went ahead unconfirmed"
 expect "EMCO_DEPLOY_CONFIRM"
 out=$(EMCO_DEPLOY_CONFIRM=yes just deploy usb "$port" physical start 2>&1 </dev/null) && fail "start went ahead on 'yes'"
-[ "$(status_of --port "$port" --timeout 300)" = stopped ] || fail "the payload did not stay 'stopped'"
+[[ "$(status_of --port "$port" --timeout 300)" = stopped ]] || fail "the payload did not stay 'stopped'"
 
 step "usb: start, confirmed with the node id; the physical model runs on the simulator"
 EMCO_DEPLOY_CONFIRM=$unit deploy usb "$port" physical start
-[ "$rc" -eq 0 ] || fail "exit $rc"
+[[ "$rc" -eq 0 ]] || fail "exit $rc"
 expect "payload started"
 expect "payload status:   running"
 printf '$ %s --port <pty> monitor --seconds 2\n' "$MWCTL"
@@ -180,33 +180,33 @@ echo "an unsigned install is now refused: $(tail -n 1 <<<"$out")"
 
 step "lan: an install without a signer is refused before anything is sent"
 deploy lan "$process" process
-[ "$rc" -ne 0 ] || fail "went ahead unsigned"
+[[ "$rc" -ne 0 ]] || fail "went ahead unsigned"
 expect "MW_SIGNER"
-[ "$(status_of "${lan[@]}" --node "$process")" = empty ] || fail "the process node is not 'empty'"
+[[ "$(status_of "${lan[@]}" --node "$process")" = empty ]] || fail "the process node is not 'empty'"
 
 export MW_SIGNER=$work/owner.key
 
 step "lan: the process node says who it is"
 deploy lan "$process"
-[ "$rc" -eq 0 ] || fail "exit $rc"
+[[ "$rc" -eq 0 ]] || fail "exit $rc"
 expect "node:             $process"
 
 step "lan: install and start the process model, signed, through the router"
 EMCO_DEPLOY_CONFIRM=$process deploy lan "$process" process start
-[ "$rc" -eq 0 ] || fail "exit $rc"
+[[ "$rc" -eq 0 ]] || fail "exit $rc"
 expect "signing start for"
 expect "payload status:   running"
 
 step "lan: the claimed unit takes a signed install and start off the mesh"
 EMCO_DEPLOY_CONFIRM=$unit deploy lan "$unit" physical start
-[ "$rc" -eq 0 ] || fail "exit $rc"
+[[ "$rc" -eq 0 ]] || fail "exit $rc"
 expect "bound "
 expect "payload status:   running"
 
 step "lan: another key is refused by the claimed unit, which keeps running"
 MW_SIGNER=$work/other.key EMCO_DEPLOY_CONFIRM=$unit deploy lan "$unit" physical start
-[ "$rc" -ne 0 ] || fail "the unit took an install signed by a key it did not pin"
-[ "$(status_of "${lan[@]}" --node "$unit")" = running ] || fail "the unit is not 'running' any more"
+[[ "$rc" -ne 0 ]] || fail "the unit took an install signed by a key it did not pin"
+[[ "$(status_of "${lan[@]}" --node "$unit")" = running ]] || fail "the unit is not 'running' any more"
 
 step "both payloads' publications, as the router carries them"
 printf '$ z_sub -m client -e %s -k "app/**"   (3 s)\n' "$router"

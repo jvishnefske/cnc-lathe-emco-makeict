@@ -8,7 +8,7 @@
 //! Time is the events' own `atMs`, so the proving ladder's delay behaves as
 //! it would have.
 use emco_egui::kd240::{Decoder, CAPABILITIES};
-use emco_egui::link::*;
+use emco_egui::link::{Capabilities, Incoming, LinkState, MachineLink, Request};
 use emco_egui::screen::{MemoryPrefs, Screen};
 use serde_json::Value;
 

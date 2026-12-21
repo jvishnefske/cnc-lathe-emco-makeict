@@ -27,7 +27,9 @@ use emco_fleet_proto::bootstate::{Slot, COPY_LBA, SECTOR};
 use emco_fleet_proto::bundle::FILES;
 use emco_fleet_proto::msg::{Telemetry, Temp};
 
-use crate::telemetry::*;
+use crate::telemetry::{
+    clip, count_lines, hwmon_milli_c, iio_milli_c, parse_loadavg, parse_meminfo, parse_uptime,
+};
 
 /// Where one bundle file goes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

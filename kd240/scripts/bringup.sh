@@ -66,7 +66,7 @@ ct_load=yes
 cert=""
 ca=""
 
-while [ $# -gt 0 ]; do
+while [[ $# -gt 0 ]]; do
     case "$1" in
         --host) host=$2; shift 2 ;;
         --user) user=$2; shift 2 ;;
@@ -91,36 +91,37 @@ done
 
 case "$first$last" in
     *[!0-9]*) echo "--step/--from take a number 1-8" >&2; exit 2 ;;
+    *) ;;
 esac
-if [ "$first" -lt 1 ] || [ "$last" -gt 8 ] || [ "$first" -gt "$last" ]; then
+if [[ "$first" -lt 1 ]] || [[ "$last" -gt 8 ]] || [[ "$first" -gt "$last" ]]; then
     echo "--step/--from take a number 1-8" >&2; exit 2
 fi
-if [ -n "$key" ] && [ -n "$pkcs11" ]; then
+if [[ -n "$key" ]] && [[ -n "$pkcs11" ]]; then
     echo "--key and --pkcs11: give one" >&2; exit 2
 fi
 # --tunnel-port ends up in ssh -L and in a URL: a port number, nothing else.
 valid_port() {
     case "$1" in
         "" | *[!0-9]* | ??????*) return 1 ;;
-        *) [ "$((10#$1))" -ge 1 ] && [ "$((10#$1))" -le 65535 ] ;;
+        *) [[ "$((10#$1))" -ge 1 ]] && [[ "$((10#$1))" -le 65535 ]] ;;
     esac
 }
 if ! valid_port "$tunnel_port"; then
     echo "--tunnel-port takes a port number 1-65535: '$tunnel_port'" >&2; exit 2
 fi
 # --host and --user go to ssh and scp: a name, never an option or a shell word.
-valid_name() { case "$1" in "" | -* | *[!A-Za-z0-9._-]*) return 1 ;; esac; }
+valid_name() { case "$1" in "" | -* | *[!A-Za-z0-9._-]*) return 1 ;; *) ;; esac; }
 if ! valid_name "$host"; then
     echo "--host must be letters, digits, . _ - (not starting with -): '$host'" >&2; exit 2
 fi
 if ! valid_name "$user"; then
     echo "--user must be letters, digits, . _ - (not starting with -): '$user'" >&2; exit 2
 fi
-if [ -n "$cert$ca" ] && { [ -z "$cert" ] || [ -z "$ca" ]; }; then
+if [[ -n "$cert$ca" ]] && { [[ -z "$cert" ]] || [[ -z "$ca" ]]; }; then
     echo "--cert and --ca go together" >&2; exit 2
 fi
 for f in "$cert" "$ca"; do
-    if [ -n "$f" ] && [ ! -r "$f" ]; then echo "$f: no such file" >&2; exit 2; fi
+    if [[ -n "$f" ]] && [[ ! -r "$f" ]]; then echo "$f: no such file" >&2; exit 2; fi
 done
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -141,7 +142,7 @@ gap()  { printf '  GAP   %s\n' "$*"; }
 todo() { printf '  TODO  %s\n' "$*"; }
 # What --apply would run, or runs.
 would() {
-    if [ -n "$apply" ]; then printf '  run   %s\n' "$*"; else printf '  would %s\n' "$*"; fi
+    if [[ -n "$apply" ]]; then printf '  run   %s\n' "$*"; else printf '  would %s\n' "$*"; fi
 }
 
 # ------------------------------------------------------------ helpers
@@ -188,8 +189,8 @@ read_ids() {
 # mwctl's key options, as an array.
 key_args() {
     KEYARGS=()
-    if [ -n "$key" ]; then KEYARGS=(--key "$key"); fi
-    if [ -n "$pkcs11" ]; then KEYARGS=(--pkcs11 "$pkcs11"); fi
+    if [[ -n "$key" ]]; then KEYARGS=(--key "$key"); fi
+    if [[ -n "$pkcs11" ]]; then KEYARGS=(--pkcs11 "$pkcs11"); fi
 }
 
 # GET a JSON path from the lathe service, e.g. state_field transport. Needs
@@ -209,10 +210,10 @@ print("" if v is None else (v if isinstance(v, str) else json.dumps(v)))
 step1() {
     say "build: nix build .#nixosConfigurations.kd240.config.system.build.sdImage (just image)"
     say "flash: just flash /dev/sdX (asks before writing; kd240/justfile)"
-    if [ -n "$apply" ]; then
+    if [[ -n "$apply" ]]; then
         would "just -f $root/kd240/justfile image"
         just -f "$root/kd240/justfile" image || { bad "image build failed"; return 1; }
-        if [ -n "$device" ]; then
+        if [[ -n "$device" ]]; then
             would "just -f $root/kd240/justfile flash $device"
             just -f "$root/kd240/justfile" flash "$device" || { bad "flash failed or declined"; return 1; }
             todo "card into the KD240, Ethernet in, power on; then run this step again without --apply"
@@ -220,7 +221,7 @@ step1() {
         fi
         say "no --device: image built, nothing written"
     else
-        would "just image$( [ -n "$device" ] && printf ' && just flash %s' "$device")"
+        would "just image$( [[ -n "$device" ]] && printf ' && just flash %s' "$device")"
     fi
 
     board_up || return 1
@@ -232,14 +233,14 @@ step1() {
     esac
     say "system: $(on_board readlink /run/current-system)"
     failed=$(on_board systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | paste -sd' ' -)
-    if [ -z "$failed" ]; then ok "no failed units"; else bad "failed units: $failed"; r=1; fi
+    if [[ -z "$failed" ]]; then ok "no failed units"; else bad "failed units: $failed"; r=1; fi
     for u in zenohd emco-mesh-ids mw-posix-node mw-posix-node-process emco-mesh-announce emco-kd240; do
         if on_board systemctl is-active --quiet "$u"; then ok "$u active"; else bad "$u not active"; r=1; fi
     done
     if read_ids; then ok "node ids: unit $UNIT, process $PROCESS"; else bad "/run/emco-mesh/ids missing"; r=1; fi
     local listen
     listen=$(on_board ss -Hltn 'sport = :7447' 2>/dev/null | awk '{print $4}') || listen=""
-    if [ -z "$listen" ]; then
+    if [[ -z "$listen" ]]; then
         bad "zenohd is not listening on 127.0.0.1:7447"; r=1
     elif printf '%s\n' "$listen" | grep -qvx '127.0.0.1:7447'; then
         bad "port 7447 is not loopback only: $(printf '%s' "$listen" | paste -sd' ' -)"; r=1
@@ -275,7 +276,7 @@ step2() {
     local w u env sock links=0
     for w in unit process; do
         u=mw-posix-node
-        [ "$w" = process ] && u=mw-posix-node-process
+        [[ "$w" = process ]] && u=mw-posix-node-process
         env=$(unit_env "$u")
         sock=/run/emco-mesh-claim-$w/sock
         if ! printf '%s' "$env" | grep -q "MW_POSIX_NODE_LOCAL_SERIAL=/run/emco-mesh-claim-$w/tty"; then
@@ -290,8 +291,8 @@ step2() {
             r=1
         fi
     done
-    if [ "$links" -eq 0 ] && [ "$r" -eq 0 ]; then r=2; fi
-    if [ "$links" -gt 0 ]; then
+    if [[ "$links" -eq 0 ]] && [[ "$r" -eq 0 ]]; then r=2; fi
+    if [[ "$links" -gt 0 ]]; then
         if ! have mwctl || ! have socat; then
             bad "claim.sh needs mwctl and socat here"; r=1
         else
@@ -308,15 +309,15 @@ step2() {
                     unclaimed*)
                         say "$w node: unclaimed"
                         would "kd240/scripts/claim.sh $w --host $host --user $user ${KEYARGS[*]:-<--key FILE | --pkcs11 LABEL>}"
-                        if [ -n "$apply" ]; then
-                            if [ ${#KEYARGS[@]} -eq 0 ]; then
+                        if [[ -n "$apply" ]]; then
+                            if [[ ${#KEYARGS[@]} -eq 0 ]]; then
                                 bad "--apply needs --key FILE or --pkcs11 LABEL to claim"; r=1
                             elif "$root/kd240/scripts/claim.sh" "$w" --host "$host" --user "$user" "${KEYARGS[@]}"; then
                                 ok "$w node claimed"
                             else
                                 bad "$w node: claim failed"; r=1
                             fi
-                        elif [ "$r" -eq 0 ]; then
+                        elif [[ "$r" -eq 0 ]]; then
                             r=1
                         fi ;;
                     claimed*) ok "$w node: $state" ;;
@@ -332,7 +333,7 @@ step2() {
         local keys
         keys=$(on_board systemctl show emco-fleet-agent -p ExecStart --value 2>/dev/null \
             | grep -o -- '--trusted-key [^ ;]*' | cut -d' ' -f2 | paste -sd' ' -)
-        if [ -n "$keys" ]; then ok "fleet agent trusts: $keys"; else bad "fleet agent has no --trusted-key"; r=1; fi
+        if [[ -n "$keys" ]]; then ok "fleet agent trusts: $keys"; else bad "fleet agent has no --trusted-key"; r=1; fi
         if on_board sudo test -s /var/lib/emco-fleet-agent/token; then
             ok "fleet device token present"
         else
@@ -340,14 +341,14 @@ step2() {
         fi
     else
         gap "no emco-fleet-agent on the board: it exists only on nixosConfigurations.kd240-ab (not booted yet)"
-        [ "$r" -eq 0 ] && r=2
+        [[ "$r" -eq 0 ]] && r=2
     fi
-    if [ -s "$HOME/.config/emco-fleet/orders.pub" ]; then
+    if [[ -s "$HOME/.config/emco-fleet/orders.pub" ]]; then
         ok "orders.pub: $(cat "$HOME/.config/emco-fleet/orders.pub")"
     else
         say "no ~/.config/emco-fleet/orders.pub here (fleet/README.md, \"One-time setup\")"
     fi
-    if [ -n "$apply" ]; then
+    if [[ -n "$apply" ]]; then
         todo "manual: key generation and trustedKeys are the owner's choice (card or software key); see BRINGUP.md"
     fi
     return "$r"
@@ -369,7 +370,7 @@ physical_binding=(
 
 tunnel_pid=""
 close_tunnel() {
-    if [ -n "$tunnel_pid" ]; then kill "$tunnel_pid" 2>/dev/null || true; tunnel_pid=""; fi
+    if [[ -n "$tunnel_pid" ]]; then kill "$tunnel_pid" 2>/dev/null || true; tunnel_pid=""; fi
 }
 trap close_tunnel EXIT
 
@@ -403,12 +404,12 @@ step3() {
     # The payloads (cnc/README.md).
     for p in physical process; do
         local f="$physical_wasm"
-        [ "$p" = process ] && f="$process_wasm"
-        if [ -s "$f" ]; then
+        [[ "$p" = process ]] && f="$process_wasm"
+        if [[ -s "$f" ]]; then
             ok "$p payload: $f ($(wc -c <"$f") bytes)"
         else
             would "(cd cnc && cargo build --release --target wasm32-unknown-unknown -p cnc-$p)"
-            if [ -n "$apply" ]; then
+            if [[ -n "$apply" ]]; then
                 (cd "$root/cnc" && cargo build --release --target wasm32-unknown-unknown -p "cnc-$p") \
                     || { bad "cnc-$p build failed"; return 1; }
             else
@@ -430,9 +431,9 @@ step3() {
         say "  run this inside 'nix develop': the shell has mwctl, built from the pinned middleware"
         r=1
     fi
-    if [ ${#KEYARGS[@]} -eq 0 ]; then
+    if [[ ${#KEYARGS[@]} -eq 0 ]]; then
         say "no --key/--pkcs11: over Zenoh mwctl refuses upload, bind and start unsigned"
-        [ -n "$apply" ] && { bad "--apply needs --key FILE or --pkcs11 LABEL"; return 1; }
+        [[ -n "$apply" ]] && { bad "--apply needs --key FILE or --pkcs11 LABEL"; return 1; }
     fi
 
     board_up || return 1
@@ -449,8 +450,8 @@ step3() {
     would "${m[*]} --node $PROCESS start ${KEYARGS[*]:-<KEY>}"
     say "  (the physical binding names the sim driver's points: it starts only with driver = \"sim\")"
 
-    [ "$r" -eq 0 ] || return "$r"
-    if [ -z "$apply" ]; then
+    [[ "$r" -eq 0 ]] || return "$r"
+    if [[ -z "$apply" ]]; then
         gap "posix-node serves no sys keys over Zenoh until W4a: expect info to fail"
         return 2
     fi
@@ -501,7 +502,7 @@ step4() {
             else
                 say "the SSH tunnel to the lathe service (the board's 127.0.0.1:$ui_port) did not open"
             fi
-            if [ "$tr" = mesh ]; then ok "GET /api/state: transport mesh"; else bad "GET /api/state: transport ${tr:-no answer} (want mesh)"; r=1; fi
+            if [[ "$tr" = mesh ]]; then ok "GET /api/state: transport mesh"; else bad "GET /api/state: transport ${tr:-no answer} (want mesh)"; r=1; fi
         else
             say "emco-kd240 runs on its virtual machine (no --mesh)"; r=1
         fi
@@ -512,13 +513,13 @@ step4() {
         r=1
     fi
 
-    if [ "$ui" != true ]; then
+    if [[ "$ui" != true ]]; then
         would "edit kd240/nix/configuration.nix as above, then: just -f kd240/justfile deploy $target"
-        [ -n "$apply" ] && todo "edit the configuration first; this script does not change it"
+        [[ -n "$apply" ]] && todo "edit the configuration first; this script does not change it"
         return 1
     fi
     would "just -f kd240/justfile deploy $target"
-    if [ -n "$apply" ]; then
+    if [[ -n "$apply" ]]; then
         just -f "$root/kd240/justfile" deploy "$target" || { bad "deploy failed"; return 1; }
         say "deployed; checking again"
         apply="" step4
@@ -545,7 +546,7 @@ bench_test() {
     local r=0
     local drv
     drv=$(unit_env mw-posix-node | grep -o 'MW_POSIX_NODE_DRIVER=[a-z0-9]*' | cut -d= -f2) || drv=
-    if [ "$drv" = sim ]; then ok "physical node driver: sim"; else bad "physical node driver: ${drv:-?} (want sim for the bench test)"; r=1; fi
+    if [[ "$drv" = sim ]]; then ok "physical node driver: sim"; else bad "physical node driver: ${drv:-?} (want sim for the bench test)"; r=1; fi
     if on_board journalctl -b -u mw-posix-node --no-pager -o cat 2>/dev/null | grep -q 'driver sim'; then
         ok "mw-posix-node logged its sim driver"
     fi
@@ -553,22 +554,22 @@ bench_test() {
     tr=$(state_field transport)
     ps=$(state_field mesh.processState)
     run=$(state_field session.run)
-    if [ "$tr" = mesh ]; then ok "GET /api/state (through the SSH tunnel): transport mesh, run $run"; else bad "transport: ${tr:-no answer} (want mesh: step 4)"; r=1; fi
-    if [ -n "$ps" ] && [ "$ps" != null ]; then ok "process state heard: $ps"; else bad "no process state (payload not running?)"; r=1; fi
+    if [[ "$tr" = mesh ]]; then ok "GET /api/state (through the SSH tunnel): transport mesh, run $run"; else bad "transport: ${tr:-no answer} (want mesh: step 4)"; r=1; fi
+    if [[ -n "$ps" ]] && [[ "$ps" != null ]]; then ok "process state heard: $ps"; else bad "no process state (payload not running?)"; r=1; fi
 
     would "POST /api/command {\"kind\":\"home\"} through the SSH tunnel, with the board's token; wait for homed"
     say "then by hand, in the UI: load a program, Run, Hold, Resume, Abort. The same way keeps"
     say "the token off the LAN: ssh -N -L $ui_port:127.0.0.1:$ui_port $target, and the UI is on"
     say "port $ui_port of this machine's own loopback"
-    [ -n "$apply" ] || return "$r"
-    if [ "$drv" != sim ] || [ "$r" -ne 0 ]; then bad "not commanding: the bench test needs the sim driver and a live process model"; return 1; fi
+    [[ -n "$apply" ]] || return "$r"
+    if [[ "$drv" != sim ]] || [[ "$r" -ne 0 ]]; then bad "not commanding: the bench test needs the sim driver and a live process model"; return 1; fi
     local token i homed
     token=$(on_board sudo cat /var/lib/emco-kd240/token) || { bad "cannot read the token"; return 1; }
     curl -fsS --max-time 5 -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
         -d '{"kind":"home"}' "$api/api/command" >/dev/null || { bad "home refused"; return 1; }
     for i in $(seq 1 60); do
         homed=$(state_field session.dro.homed)
-        if [ "$homed" = true ]; then ok "homed after ${i}s"; return 0; fi
+        if [[ "$homed" = true ]]; then ok "homed after ${i}s"; return 0; fi
         sleep 1
     done
     bad "not homed after 60 s (run: $(state_field session.run))"
@@ -589,13 +590,13 @@ step6() {
     for t in cyclictest stress-ng; do
         if on_board command -v "$t" >/dev/null; then ok "$t on the board"; else bad "no $t on the board"; r=1; fi
     done
-    if [ -n "$ct_load" ]; then would "sudo $load &  sudo $cmd"; else would "sudo $cmd"; fi
-    [ -n "$apply" ] || return "$r"
-    [ "$r" -eq 0 ] || return "$r"
+    if [[ -n "$ct_load" ]]; then would "sudo $load &  sudo $cmd"; else would "sudo $cmd"; fi
+    [[ -n "$apply" ]] || return "$r"
+    [[ "$r" -eq 0 ]] || return "$r"
 
     say "running for ${ct_seconds}s ..."
     local out
-    if [ -n "$ct_load" ]; then
+    if [[ -n "$ct_load" ]]; then
         out=$(on_board "sudo $load >/dev/null 2>&1 & sudo $cmd; wait") || { bad "cyclictest failed"; return 1; }
     else
         out=$(on_board "sudo $cmd") || { bad "cyclictest failed"; return 1; }
@@ -603,11 +604,11 @@ step6() {
     local maxes overflows worst=0 m
     maxes=$(printf '%s\n' "$out" | sed -n 's/^# Max Latencies: *//p')
     overflows=$(printf '%s\n' "$out" | sed -n 's/^# Histogram Overflows: *//p')
-    [ -n "$maxes" ] || { bad "no '# Max Latencies' line in the output"; printf '%s\n' "$out" | tail -20; return 1; }
-    for m in $maxes; do m=$((10#$m)); [ "$m" -gt "$worst" ] && worst=$m; done
+    [[ -n "$maxes" ]] || { bad "no '# Max Latencies' line in the output"; printf '%s\n' "$out" | tail -20; return 1; }
+    for m in $maxes; do m=$((10#$m)); [[ "$m" -gt "$worst" ]] && worst=$m; done
     say "max per core: $maxes; overflows: $overflows"
-    for m in $overflows; do [ "$((10#$m))" -eq 0 ] || { bad "overflows (> 1000 us): $overflows"; r=1; break; }; done
-    if [ "$worst" -le "$CT_MAX_US" ]; then ok "worst ${worst} us <= ${CT_MAX_US} us"; else bad "worst ${worst} us > ${CT_MAX_US} us"; r=1; fi
+    for m in $overflows; do [[ "$((10#$m))" -eq 0 ]] || { bad "overflows (> 1000 us): $overflows"; r=1; break; }; done
+    if [[ "$worst" -le "$CT_MAX_US" ]]; then ok "worst ${worst} us <= ${CT_MAX_US} us"; else bad "worst ${worst} us > ${CT_MAX_US} us"; r=1; fi
     return "$r"
 }
 
@@ -626,7 +627,7 @@ step7() {
     if on_board test -e "$of/rts-gpios"; then ok "ttyPS0's node has rts-gpios (DE)"; else bad "no rts-gpios on ttyPS0's node"; r=1; fi
     local de
     de=$(on_board sudo cat /sys/kernel/debug/gpio 2>/dev/null | grep -i 'rts' || true)
-    if [ -n "$de" ]; then
+    if [[ -n "$de" ]]; then
         say "debugfs: $de"
         case "$de" in
             *" out lo"*) ok "DE line reads low" ;;
@@ -644,21 +645,21 @@ step7() {
     say "chips: $(on_board 'ls /dev/gpiochip* 2>/dev/null' | paste -sd' ' -)"
     local inputs
     inputs=$(unit_env mw-posix-node | grep -o 'MW_POSIX_NODE_KD240_INPUTS=[^ ]*' || true)
-    if [ -n "$inputs" ]; then
+    if [[ -n "$inputs" ]]; then
         ok "$inputs"
     else
         gap "services.emco-mesh.kd240Inputs is empty: the driver has only pl_present (no pin map yet)"
-        [ "$r" -eq 0 ] && r=2
+        [[ "$r" -eq 0 ]] && r=2
     fi
-    if [ -z "$(on_board systemctl show mw-posix-node -p SupplementaryGroups --value 2>/dev/null)" ]; then
+    if [[ -z "$(on_board systemctl show mw-posix-node -p SupplementaryGroups --value 2>/dev/null)" ]]; then
         gap "mw-posix-node has no supplementary group for /dev/gpiochip* and PrivateDevices=yes (mesh.nix: not set up)"
-        [ "$r" -eq 0 ] && r=2
+        [[ "$r" -eq 0 ]] && r=2
     fi
     local drvlog
     drvlog=$(on_board journalctl -b -u mw-posix-node --no-pager -o cat 2>/dev/null | grep 'driver ' | tail -1 || true)
-    [ -n "$drvlog" ] && say "node: $drvlog"
+    [[ -n "$drvlog" ]] && say "node: $drvlog"
     say "line names and consumers: ssh $target nix shell nixpkgs#libgpiod -c gpioinfo (not in the image)"
-    [ -n "$apply" ] && todo "manual: toggle each switch and watch app/unit/<node>/cm (no tool in the repo shows it yet)"
+    [[ -n "$apply" ]] && todo "manual: toggle each switch and watch app/unit/<node>/cm (no tool in the repo shows it yet)"
     return "$r"
 }
 
@@ -692,15 +693,15 @@ step8() {
     if on_board systemctl is-active --quiet emco-mesh-uplink; then
         ok "emco-mesh-uplink active"
     else
-        if [ -n "$enrolled" ]; then bad "emco-mesh-uplink not active (journalctl -u emco-mesh-uplink)"; r=1
+        if [[ -n "$enrolled" ]]; then bad "emco-mesh-uplink not active (journalctl -u emco-mesh-uplink)"; r=1
         else say "emco-mesh-uplink waits for a certificate (its ExecStartPre is the check)"; fi
     fi
     # zenohd's own connections (the fleet agent may use port 443 too).
     local links
     links=$(on_board "sudo ss -Htnp state established '( dport = :443 )'" 2>/dev/null | grep '"zenohd"' || true)
-    if [ -n "$links" ]; then
+    if [[ -n "$links" ]]; then
         ok "the uplink's zenohd is connected: $(printf '%s' "$links" | awk '{print $4}' | paste -sd' ' -)"
-    elif [ -n "$enrolled" ]; then
+    elif [[ -n "$enrolled" ]]; then
         bad "no established connection to port 443 (DNS for mesh.updates.<site>, the router, its ACL's CN list)"; r=1
     fi
 
@@ -711,14 +712,14 @@ step8() {
     say "  scp kd240-$id.crt zenoh-ca.pem $target:/tmp/"
     say "  ssh $target sudo emco-mesh-enroll install /tmp/kd240-$id.crt /tmp/zenoh-ca.pem"
     say "and add \"kd240-$id\" to the kd240 subject's cert_common_names in the mesh router's ACL (MESH.md)"
-    if [ -n "$cert" ]; then would "scp $cert $ca $target:/tmp/ && ssh $target sudo emco-mesh-enroll install …"
-    elif [ -z "$enrolled" ]; then would "ssh $target sudo emco-mesh-enroll csr > $csr"; fi
+    if [[ -n "$cert" ]]; then would "scp $cert $ca $target:/tmp/ && ssh $target sudo emco-mesh-enroll install …"
+    elif [[ -z "$enrolled" ]]; then would "ssh $target sudo emco-mesh-enroll csr > $csr"; fi
 
-    if [ -z "$apply" ]; then
-        [ -n "$enrolled" ] || [ "$r" -ne 0 ] || r=2
+    if [[ -z "$apply" ]]; then
+        [[ -n "$enrolled" ]] || [[ "$r" -ne 0 ]] || r=2
         return "$r"
     fi
-    if [ -n "$cert" ]; then
+    if [[ -n "$cert" ]]; then
         local base cab
         base=$(basename "$cert")
         cab=$(basename "$ca")
@@ -732,7 +733,7 @@ step8() {
         bad "emco-mesh-enroll install refused it (above)"
         return 1
     fi
-    if [ -n "$enrolled" ]; then return "$r"; fi
+    if [[ -n "$enrolled" ]]; then return "$r"; fi
     if on_board sudo emco-mesh-enroll csr >"$csr" 2>"$csr.log"; then
         ok "CSR for kd240-$id in $csr (the key stays on the board)"
     else
@@ -747,7 +748,7 @@ step8() {
 
 declare -a results=()
 for n in $(seq "$first" "$last"); do
-    printf '\n== %d. %s%s\n' "$n" "${STEPS[$n]}" "$( [ -n "$apply" ] && printf ' [apply]' )"
+    printf '\n== %d. %s%s\n' "$n" "${STEPS[$n]}" "$( [[ -n "$apply" ]] && printf ' [apply]' )"
     rc=0
     case "$n" in
         1) step1 || rc=$? ;;
@@ -758,6 +759,7 @@ for n in $(seq "$first" "$last"); do
         6) step6 || rc=$? ;;
         7) step7 || rc=$? ;;
         8) step8 || rc=$? ;;
+        *) ;;
     esac
     case "$rc" in
         0) results+=("$n pass") ;;
@@ -766,10 +768,10 @@ for n in $(seq "$first" "$last"); do
     esac
 done
 
-printf '\n== summary (%s)\n' "$( [ -n "$apply" ] && echo apply || echo check only)"
+printf '\n== summary (%s)\n' "$( [[ -n "$apply" ]] && echo apply || echo check only)"
 status=0
 for line in "${results[@]}"; do
     printf '  %s\n' "$line"
-    case "$line" in *FAIL*) status=1 ;; esac
+    case "$line" in *FAIL*) status=1 ;; *) ;; esac
 done
 exit "$status"

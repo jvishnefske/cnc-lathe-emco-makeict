@@ -55,9 +55,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # cnc/hil's build script builds the two wasm32 payloads it runs.
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
+          targets: wasm32-unknown-unknown
           components: llvm-tools-preview
 
       - uses: taiki-e/install-action@dd6a4e8c5a973dd00c4f8f778734cdb021383565 # cargo-llvm-cov
@@ -171,11 +173,11 @@ jobs:
 
       # The Rust analyzer runs clippy over every workspace
       # (sonar.rust.cargo.manifestPaths); the bridge firmware builds only
-      # for its part.
+      # for its part, and cnc/hil's build script builds wasm32 payloads.
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
-          targets: thumbv7em-none-eabihf
+          targets: thumbv7em-none-eabihf, wasm32-unknown-unknown
           components: clippy
 
       # Every report, by its own name, into the repository root.

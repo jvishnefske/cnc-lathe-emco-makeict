@@ -130,7 +130,7 @@ describe("WebSerialTransport", () => {
     port.rx.enqueue(new Uint8Array([3]));
     await settle();
     expect(Array.from(t.drain(1))).toEqual([1, 2, 3]);
-    expect(t.drain(2).length).toBe(0);
+    expect(t.drain(2)).toHaveLength(0);
     await t.disconnect();
   });
 
@@ -147,7 +147,7 @@ describe("WebSerialTransport", () => {
     await t.disconnect();
     t.send(new Uint8Array([1]));
     await settle();
-    expect(port.written.length).toBe(1);
+    expect(port.written).toHaveLength(1);
   });
 
   it("a deliberate disconnect closes the port and does not report a drop", async () => {

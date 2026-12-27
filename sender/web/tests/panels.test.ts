@@ -106,7 +106,7 @@ describe("StatePanel", () => {
     p.update(state({ run: "alarm", alarms: [{ code: "A12", message: "turret jam" }, { code: "A3", message: "limit Z" }] }));
     expect(list.children[0]).toBe(first);
     p.update(state());
-    expect(list.children.length).toBe(0);
+    expect(list.children).toHaveLength(0);
   });
 });
 
@@ -135,7 +135,7 @@ describe("ConsolePane", () => {
     for (let i = 0; i < 510; i++) p.note(i, `n${i}`);
     p.flush();
     const lines = list.textContent!.split("\n");
-    expect(lines.length).toBe(500);
+    expect(lines).toHaveLength(500);
     expect(lines[0]).toContain("n10");
     const follow = field(p.el, '[data-e="scroll"]') as HTMLInputElement;
     follow.checked = false;
@@ -213,7 +213,7 @@ describe("ProgramPane", () => {
     expect(items[1]!.classList.contains("current")).toBe(false);
     expect(items[2]!.classList.contains("current")).toBe(true);
     p.setCurrentLine(-1);
-    expect(p.el.querySelectorAll(".current").length).toBe(0);
+    expect(p.el.querySelectorAll(".current")).toHaveLength(0);
   });
 
   it("hands a dropped or picked file's text to onProgramText", async () => {
@@ -317,7 +317,7 @@ describe("ControlsPanel", () => {
     expect(mdi.value).toBe("");
     mdi.value = "   ";
     mdi.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-    expect(sent.length).toBe(1);
+    expect(sent).toHaveLength(1);
   });
 
   it("enables only what the state allows, never disables E-STOP, and mirrors the toggles", () => {

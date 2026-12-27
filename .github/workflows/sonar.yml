@@ -143,7 +143,7 @@ jobs:
       - name: sender/web (vitest, v8 coverage)
         working-directory: sender/web
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
           npm run coverage | tee coverage.txt
           cp coverage/lcov.info "$GITHUB_WORKSPACE/lcov-sender-web.info"
           echo "::notice title=sender/web coverage::$(grep '^Lines' coverage.txt)"

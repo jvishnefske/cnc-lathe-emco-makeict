@@ -205,14 +205,14 @@ describe("ToolpathView", () => {
     expect([canvas.width, canvas.height]).toEqual([800, 400]);
     const ctx = canvas.ctx;
     expect(ctx.calls.find((c) => c.name === "scale")!.args).toEqual([2, 2]);
-    expect(ctx.calls.filter((c) => c.name === "clip").length).toBe(1);
+    expect(ctx.calls.filter((c) => c.name === "clip")).toHaveLength(1);
     expect(ctx.calls.some((c) => c.name === "fillText" && c.args[0] === "CHUCK")).toBe(true);
     const stockRect = ctx.calls.find((c) => c.name === "strokeRect")!;
     expect(stockRect.strokeStyle).toBe("rgba(148, 163, 178, 0.45)");
 
     const segColors = new Set(["rgba(122, 143, 163, 0.55)", "#3f7fbf", "#9a6fd0", "rgba(180, 200, 150, 0.5)", "#5ad06e", "#c79af0"]);
     const segs = ctx.calls.filter((c) => c.name === "stroke" && segColors.has(c.strokeStyle as string));
-    expect(segs.length).toBe(8);
+    expect(segs).toHaveLength(8);
     expect(segs.slice(0, 4).every((c) => c.globalAlpha === 0.35)).toBe(true);
     const profile = segs.slice(4);
     expect(profile.map((c) => c.strokeStyle)).toEqual(["rgba(180, 200, 150, 0.5)", "#5ad06e", "#3f7fbf", "#9a6fd0"]);

@@ -20,6 +20,12 @@ sender/web/dist/
 sender/web/.vite/
 *.tsbuildinfo
 
+# Coverage reports (.github/workflows/sonar.yml)
+lcov-*.info
+coverage-python.xml
+.coverage
+sender/web/coverage/
+
 # Python
 __pycache__/
 *.py[cod]

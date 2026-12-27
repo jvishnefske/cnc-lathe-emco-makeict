@@ -2,8 +2,8 @@
   "name": "emco-kd240-ui",
   "private": true,
   "type": "module",
-  "description": "No build step and no npm dependencies: the page loads vendor/rxjs-7.8.2.umd.min.js; tests run with `node --test test/`.",
+  "description": "No build step and no npm dependencies: the page loads vendor/rxjs-7.8.2.umd.min.js; tests run with `node --test test/*.test.mjs`.",
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/*.test.mjs"
   }
 }

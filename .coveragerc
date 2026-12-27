@@ -1,0 +1,7 @@
+# coverage.py's configuration for the Python coverage that CI sends to
+# SonarCloud (.github/workflows/sonar.yml). File names in coverage.xml are
+# relative to the repository root, so the scan, which runs in another
+# checkout, finds the files.
+[run]
+relative_files = True
+branch = True

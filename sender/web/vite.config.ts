@@ -16,5 +16,13 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     environment: "node",
+    // `npm run coverage`: line coverage of src/ for SonarCloud. projectRoot
+    // makes the lcov paths relative to the repository root, where the scan
+    // runs (sender/web/src/...).
+    coverage: {
+      provider: "v8",
+      include: ["src/**"],
+      reporter: [["lcov", { projectRoot: "../.." }], "text-summary"],
+    },
   },
 });

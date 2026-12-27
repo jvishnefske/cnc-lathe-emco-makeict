@@ -359,10 +359,15 @@ async fn get_file(
     if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
         return Err(Error::new(StatusCode::NOT_FOUND, "no such file"));
     }
-    let resp = tower_http::services::ServeFile::new(path)
+    // ServeFile cannot fail (its error type is Infallible): a missing or
+    // unreadable file is a response, not an error.
+    let resp = match tower_http::services::ServeFile::new(path)
         .oneshot(req)
         .await
-        .map_err(|e| Error::internal(e.to_string()))?;
+    {
+        Ok(resp) => resp,
+        Err(never) => match never {},
+    };
     Ok(resp.map(Body::new))
 }
 

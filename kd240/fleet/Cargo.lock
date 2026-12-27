@@ -876,14 +876,17 @@ dependencies = [
 name = "emco-fleet"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "clap",
  "cryptoki",
  "emco-fleet-proto",
+ "emco-fleet-server",
  "middleware",
  "mwctl",
  "serde_json",
  "sha2",
  "tempfile",
+ "tokio",
  "ureq",
 ]
 

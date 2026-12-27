@@ -98,21 +98,26 @@ jobs:
         run: python -m pip install --only-binary ':all:' --require-hashes -r tools/requirements-coverage.txt
 
       # The suites are unittest scripts, each run the way its own header
-      # says; `-a` adds each run to the same data file (.coveragerc).
+      # says. The claim-link suite runs the daemon in a subprocess, which
+      # .coveragerc measures too; `coverage combine` joins every process's
+      # data file.
       - name: Tests under coverage.py
         run: |
-          rm -f .coverage
+          rm -f .coverage .coverage.*
           for suite in \
             tools/test_emco_bridge.py \
             tools/test_emco_listen.py \
+            tools/test_emco_probe.py \
             tools/test_image_size.py \
             tools/test_virtual_emco.py \
             tools/test_winnc_485_log.py \
             linuxcnc/sim/emco-pcturn50/tests/test_emco_rules.py \
             sender/cli/test_send.py
           do
-            python -m coverage run -a "$suite"
+            python -m coverage run "$suite"
           done
+          python -m coverage run kd240/nix/tests/claim_link.py kd240/scripts/claim-link.py
+          python -m coverage combine
           python -m coverage xml -o coverage-python.xml
           python -m coverage report
           echo "::notice title=Python coverage::$(python -m coverage report --format=total)% of the statements and branches the suites load"

@@ -1,7 +1,10 @@
 # coverage.py's configuration for the Python coverage that CI sends to
 # SonarCloud (.github/workflows/sonar.yml). File names in coverage.xml are
 # relative to the repository root, so the scan, which runs in another
-# checkout, finds the files.
+# checkout, finds the files. Subprocesses are measured too (the claim-link
+# tests run the daemon as one), so each process writes a data file of its
+# own and `coverage combine` joins them.
 [run]
 relative_files = True
 branch = True
+patch = subprocess

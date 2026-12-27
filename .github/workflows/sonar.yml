@@ -10,7 +10,7 @@
 # tools/check.sh run, under a coverage tool:
 #   rust     cargo llvm-cov over each Cargo workspace with host tests
 #            (firmware/rs485-bridge is bare-metal and has none)
-#   python   coverage.py over the four unittest suites
+#   python   coverage.py over the five unittest suites
 #   js       vitest's v8 coverage over sender/web, and Node's own over
 #            kd240/ui
 # Each report names files relative to the repository root, or absolutely
@@ -101,7 +101,8 @@ jobs:
             tools/test_emco_bridge.py \
             tools/test_virtual_emco.py \
             tools/test_winnc_485_log.py \
-            linuxcnc/sim/emco-pcturn50/tests/test_emco_rules.py
+            linuxcnc/sim/emco-pcturn50/tests/test_emco_rules.py \
+            sender/cli/test_send.py
           do
             python -m coverage run -a "$suite"
           done

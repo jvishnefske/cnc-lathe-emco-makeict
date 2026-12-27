@@ -17,5 +17,9 @@ mwctl.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# tests/cli.rs runs this binary against the real server, in process.
+emco-fleet-server.workspace = true
+axum.workspace = true
+tokio.workspace = true
 middleware.workspace = true
 cryptoki = "0.10"

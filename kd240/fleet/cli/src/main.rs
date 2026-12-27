@@ -213,10 +213,26 @@ impl Client {
     }
 
     /// Upload the bundle's files the server does not have yet.
+    ///
+    /// A file the server already holds is not sent again: the server
+    /// answers a PUT of it without reading the body and closes the
+    /// connection, which a client still writing the body (a root file system
+    /// is hundreds of MiB) sees as the peer disconnecting. So each file is
+    /// asked about first, with a HEAD, and only a 404 is uploaded.
     fn upload(&self, b: &BundleDir) -> R<()> {
         let auth = format!("Bearer {}", self.token);
         for f in &b.bundle.files {
             let url = self.url(&format!("/api/v1/files/{}", f.sha256));
+            let head = self
+                .http
+                .head(&url)
+                .header("Authorization", &auth)
+                .call()
+                .map_err(|e| format!("{url}: {e}"))?;
+            if head.status() != 404 {
+                self.check(&format!("HEAD {url}"), head)?;
+                continue;
+            }
             let p = b.path(&f.name);
             let file = std::fs::File::open(&p).map_err(|e| format!("{}: {e}", p.display()))?;
             let resp = self

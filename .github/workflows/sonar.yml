@@ -10,7 +10,7 @@
 # tools/check.sh run, under a coverage tool:
 #   rust     cargo llvm-cov over each Cargo workspace with host tests
 #            (firmware/rs485-bridge is bare-metal and has none)
-#   python   coverage.py over the five unittest suites
+#   python   coverage.py over the unittest suites
 #   js       vitest's v8 coverage over sender/web, and Node's own over
 #            kd240/ui
 # Each report names files relative to the repository root, or absolutely
@@ -94,7 +94,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install coverage.py
+      - name: Install coverage.py and pyserial
         run: python -m pip install --only-binary ':all:' --require-hashes -r tools/requirements-coverage.txt
 
       # The suites are unittest scripts, each run the way its own header
@@ -104,6 +104,8 @@ jobs:
           rm -f .coverage
           for suite in \
             tools/test_emco_bridge.py \
+            tools/test_emco_listen.py \
+            tools/test_image_size.py \
             tools/test_virtual_emco.py \
             tools/test_winnc_485_log.py \
             linuxcnc/sim/emco-pcturn50/tests/test_emco_rules.py \

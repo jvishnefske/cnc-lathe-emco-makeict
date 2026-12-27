@@ -1,6 +1,7 @@
 # coverage.py for the Python coverage that CI sends to SonarCloud
-# (.github/workflows/sonar.yml), hash-pinned. Regenerate with
-#   echo coverage==<version> | uv pip compile --generate-hashes --no-header - -o tools/requirements-coverage.txt
+# (.github/workflows/sonar.yml), and pyserial, which the serial tools
+# under test import, hash-pinned. Regenerate with
+#   printf 'coverage==<v>\npyserial==<v>\n' | uv pip compile --generate-hashes --no-header - -o tools/requirements-coverage.txt
 coverage==7.18.1 \
     --hash=sha256:00abe4ac02b12a9abda2ebd1cbdf1d769ceabf1b5e5c8a8722d5deaf8d1ef28c \
     --hash=sha256:029b52de8535158512edc9d7a3b2f866135f85ac6f07d5f242d75d31ddf1e43b \
@@ -121,4 +122,6 @@ coverage==7.18.1 \
     --hash=sha256:fbda650f43fe6aea954db7d5310bd2d0cba437cdbc792f687a4a1e1b31234d61 \
     --hash=sha256:fc848d9bd3885a767a2d58deba75b33cc3aea4eb9dc4fa037b438a4187c49164 \
     --hash=sha256:fd51656d224e9bb0ce0c86b173d13698b8d9dae492a4885fe9196b795a2c67c3
-    # via -r -
+pyserial==3.5 \
+    --hash=sha256:3c77e014170dfffbd816e6ffc205e9842efb10be9f58ec16d3e8675b4925cddb \
+    --hash=sha256:c4451db6ba391ca6ca299fb3ec7bae67a5c55dde170964c7a14ceefec02f2cf0

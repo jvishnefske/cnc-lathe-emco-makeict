@@ -20,8 +20,10 @@ sender/web/dist/
 sender/web/.vite/
 *.tsbuildinfo
 
-# Coverage reports (.github/workflows/sonar.yml)
+# Coverage reports (.github/workflows/sonar.yml), and the raw profiles a
+# cargo llvm-cov run can leave beside a test's working directory
 lcov-*.info
+*.profraw
 coverage-python.xml
 .coverage
 sender/web/coverage/

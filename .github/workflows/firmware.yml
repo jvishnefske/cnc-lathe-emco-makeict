@@ -32,6 +32,13 @@ on:
       - ".github/workflows/firmware.yml"
   workflow_dispatch:
 
+concurrency:
+  # A newer push to a pull request cancels that pull request's older run. Every
+  # other run (branch push, schedule, manual) is in a group of its own and is
+  # never cancelled.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   bridge:
     name: bridge-core, both firmware variants, and the host decoder

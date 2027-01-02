@@ -32,6 +32,9 @@ on:
       - ".github/workflows/firmware.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   bridge:
     name: bridge-core, both firmware variants, and the host decoder

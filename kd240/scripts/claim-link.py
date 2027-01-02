@@ -204,6 +204,8 @@ class Link:
                 n = self.client.send(self.to_client)
                 del self.to_client[:n]
             except BlockingIOError:
+                # The client's socket buffer is full: the bytes stay queued
+                # for the next round of select().
                 pass
             except OSError as e:
                 self.drop_client(str(e))
@@ -212,6 +214,7 @@ class Link:
                 n = os.write(self.master, self.to_node)
                 del self.to_node[:n]
             except BlockingIOError:
+                # The pty is full: the bytes stay queued for the next round.
                 pass
 
     def _poll_once(self):
@@ -242,6 +245,7 @@ class Link:
             try:
                 os.unlink(p)
             except FileNotFoundError:
+                # Already gone (never made, or removed by hand): nothing to do.
                 pass
 
 

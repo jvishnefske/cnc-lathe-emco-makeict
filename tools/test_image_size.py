@@ -19,7 +19,7 @@ import struct
 import sys
 import tempfile
 import unittest
-from unittest import mock
+import unittest.mock
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location("image_size", os.path.join(_HERE, "image-size.py"))
@@ -69,7 +69,7 @@ class ImageSizeTests(unittest.TestCase):
 
     def main(self, *argv):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(sys, "argv", ["image-size.py", *argv]), \
+        with unittest.mock.patch.object(sys, "argv", ["image-size.py", *argv]), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = image_size.main()
         return code, out.getvalue(), err.getvalue()

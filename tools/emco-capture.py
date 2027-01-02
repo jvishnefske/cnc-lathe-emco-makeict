@@ -60,7 +60,7 @@ import time
 # test runs it that way) the script's directory is not on the path, and
 # virtual-bridge.py loads this file by its path, so it is named here.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from safepaths import confine
+from safepaths import confine, confine_arg
 
 # ---------------------------------------------------------------- the format
 #
@@ -429,11 +429,7 @@ def open_port(port, baud):
 
 def capture_arg(parser, flag, path):
     """confine(path, cwd), reporting a bad --raw or --replay through argparse."""
-    try:
-        return confine(path, os.getcwd())
-    except ValueError as e:
-        parser.error("%s: %s (it must be under the working directory)"
-                     % (flag, e))
+    return confine_arg(parser, path, "%s: " % flag)
 
 
 def _build_parser():

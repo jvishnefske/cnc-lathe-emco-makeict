@@ -265,6 +265,7 @@ def main():
                 if ready:
                     os.write(fd, data)
             except OSError:
+                # The reader went away mid-write: drop, as described above.
                 pass
         return send
 

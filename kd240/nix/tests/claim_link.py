@@ -145,16 +145,16 @@ class ClaimLink(unittest.TestCase):
         self.assertTrue(stat.S_ISCHR(os.stat(self.tty).st_mode))
         self.assertTrue(os.isatty(self.open_node()))
 
-    def test_socket_0600_and_dir_0750_both_the_daemons(self):
+    def test_socket_0600_and_dir_0710_both_the_daemons(self):
         # The node only follows tty through the dir; nothing in it is the
-        # node's. The dir is the daemon's, its group the owner's, and
-        # nobody else gets anything (setUp made it 0777).
+        # node's. The dir is the daemon's, its group the owner's with search
+        # only, and nobody else gets anything (setUp made it 0777).
         st = os.lstat(self.sock)
         self.assertTrue(stat.S_ISSOCK(st.st_mode))
         self.assertEqual(stat.S_IMODE(st.st_mode), 0o600)
         self.assertEqual(st.st_uid, os.geteuid())
         d = os.stat(self.dir)
-        self.assertEqual(stat.S_IMODE(d.st_mode), 0o750)
+        self.assertEqual(stat.S_IMODE(d.st_mode), 0o710)
         self.assertEqual(d.st_uid, os.geteuid())
         self.assertEqual(d.st_gid, pwd.getpwuid(os.getuid()).pw_gid)
         self.assertEqual(os.lstat(self.tty).st_uid, os.geteuid())

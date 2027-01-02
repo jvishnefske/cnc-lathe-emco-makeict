@@ -21,8 +21,8 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from types import SimpleNamespace
-from unittest import mock
 
 import serial
 
@@ -83,9 +83,9 @@ def run_main(*argv, inputs=()):
             return next(answers)
         except StopIteration:
             raise EOFError
-    with mock.patch.object(sys, "argv", ["emco-probe.py", *argv]), \
-            mock.patch("builtins.input", fake_input), \
-            mock.patch.object(probe.time, "sleep"), \
+    with unittest.mock.patch.object(sys, "argv", ["emco-probe.py", *argv]), \
+            unittest.mock.patch("builtins.input", fake_input), \
+            unittest.mock.patch.object(probe.time, "sleep"), \
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
             code = probe.main()
@@ -125,7 +125,7 @@ class CatalogueTests(unittest.TestCase):
 
 class GateTests(unittest.TestCase):
     def test_nothing_runs_without_i_am_at_the_machine(self):
-        with mock.patch.object(probe, "run_probes") as runner:
+        with unittest.mock.patch.object(probe, "run_probes") as runner:
             code, out, _ = run_main("--port", "/dev/ttyUSB0")
         self.assertEqual(code, 2)
         self.assertIn("REFUSING TO RUN.", out)
@@ -147,7 +147,7 @@ class GateTests(unittest.TestCase):
     def test_the_checklist_must_be_typed_exactly(self):
         with in_tempdir():
             for answers in ([], ["i understand"]):
-                with mock.patch.object(probe, "Log") as log:
+                with unittest.mock.patch.object(probe, "Log") as log:
                     code, out, _ = run_main("--i-am-at-the-machine", "--port", "/dev/x", inputs=answers)
                 self.assertEqual(code, 1)
                 log.assert_not_called()
@@ -161,7 +161,7 @@ class GateTests(unittest.TestCase):
                 raise ImportError(name)
             return real_import(name, *a, **k)
         out = io.StringIO()
-        with mock.patch("builtins.__import__", no_serial), contextlib.redirect_stdout(out):
+        with unittest.mock.patch("builtins.__import__", no_serial), contextlib.redirect_stdout(out):
             self.assertEqual(probe.run_probes(SimpleNamespace(port="/dev/x"), []), 1)
         self.assertIn("This tool needs pyserial", out.getvalue())
 
@@ -176,7 +176,7 @@ class PromptTests(unittest.TestCase):
                 return next(it)
             except StopIteration:
                 raise EOFError
-        with mock.patch("builtins.input", fake_input), contextlib.redirect_stdout(io.StringIO()):
+        with unittest.mock.patch("builtins.input", fake_input), contextlib.redirect_stdout(io.StringIO()):
             action = probe._prompt_probe_action("p", tier, b"\r", "desc", log)
         return action, log.lines
 
@@ -217,7 +217,7 @@ class PortTests(unittest.TestCase):
         self.assertEqual(probe.modem_state(NoModem()), "modem lines unavailable")
 
     def test_a_session_sends_each_confirmed_probe_once_and_logs_the_echo(self):
-        with in_tempdir(), mock.patch.object(serial, "Serial", LoopPort):
+        with in_tempdir(), unittest.mock.patch.object(serial, "Serial", LoopPort):
             code, out, _ = run_main("--i-am-at-the-machine", "--port", "loop", "--framing", "7E2",
                                     "--only", "cr,enq,question", "--timeout", "0.2",
                                     "--transcript", "p.log", inputs=["I UNDERSTAND", "", "s", ""])
@@ -234,9 +234,9 @@ class PortTests(unittest.TestCase):
         self.assertIn("-- port closed. 2 probe(s) sent.", log)
 
     def test_quitting_at_the_first_prompt_sends_nothing(self):
-        with in_tempdir(), mock.patch.object(serial, "Serial", LoopPort):
+        with in_tempdir(), unittest.mock.patch.object(serial, "Serial", LoopPort):
             ports = []
-            with mock.patch.object(probe, "_send_probe", side_effect=lambda ser, *a: ports.append(ser)):
+            with unittest.mock.patch.object(probe, "_send_probe", side_effect=lambda ser, *a: ports.append(ser)):
                 code, _, _ = run_main("--i-am-at-the-machine", "--port", "loop", "--transcript", "q.log",
                                       inputs=["I UNDERSTAND", "q"])
             self.assertEqual(code, 0)
@@ -248,7 +248,7 @@ class PortTests(unittest.TestCase):
         class Silent(LoopPort):
             def write(self, data):
                 self.written.append(data)
-        with in_tempdir(), mock.patch.object(serial, "Serial", Silent):
+        with in_tempdir(), unittest.mock.patch.object(serial, "Serial", Silent):
             run_main("--i-am-at-the-machine", "--port", "loop", "--only", "nak", "--timeout", "0.1",
                      "--transcript", "s.log", inputs=["I UNDERSTAND", ""])
             with open("s.log") as f:
@@ -261,8 +261,8 @@ class PortTests(unittest.TestCase):
             def __init__(self, **kw):
                 super().__init__(**kw)
                 made.append(self)
-        with in_tempdir(), mock.patch.object(serial, "Serial", Tracked), \
-                mock.patch.object(probe, "_prompt_probe_action", side_effect=KeyboardInterrupt):
+        with in_tempdir(), unittest.mock.patch.object(serial, "Serial", Tracked), \
+                unittest.mock.patch.object(probe, "_prompt_probe_action", side_effect=KeyboardInterrupt):
             code, _, _ = run_main("--i-am-at-the-machine", "--port", "loop", "--transcript", "c.log",
                                   inputs=["I UNDERSTAND"])
             self.assertEqual(code, 130)
@@ -275,7 +275,7 @@ class PortTests(unittest.TestCase):
     def test_a_port_that_will_not_open_is_logged(self):
         def refuse(**kw):
             raise serial.SerialException("no such device")
-        with in_tempdir(), mock.patch.object(serial, "Serial", refuse):
+        with in_tempdir(), unittest.mock.patch.object(serial, "Serial", refuse):
             code, _, _ = run_main("--i-am-at-the-machine", "--port", "/dev/ttyUSB7", "--transcript", "o.log",
                                   inputs=["I UNDERSTAND"])
             self.assertEqual(code, 1)

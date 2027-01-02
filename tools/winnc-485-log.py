@@ -39,7 +39,7 @@ from dataclasses import asdict, dataclass, field
 # safepaths.py is beside this script; `python3 -I` does not put the
 # script's directory on the path, and the tests load this file by its path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from safepaths import confine
+from safepaths import confine_arg
 
 # Addresses seen in the recording. The names are WinNC's (its FCode labels say
 # "AC-…" for the axis controller and "SPS-…" for the PLC); the PC is the
@@ -216,10 +216,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     # The recording is read from under the working directory only: not
     # through '..', an absolute path elsewhere or a symlink out of it.
-    try:
-        recording = confine(a.log, os.getcwd())
-    except ValueError as e:
-        ap.error("%s (the recording must be under the working directory)" % e)
+    recording = confine_arg(ap, a.log, "", "the recording")
     # The file is from a German Windows machine; its ASCII column has bytes
     # that aren't UTF-8. Only the hex is decoded, so latin-1 loses nothing.
     with open(recording, encoding="latin-1") as f:

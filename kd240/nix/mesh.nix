@@ -245,7 +245,7 @@ let
       RuntimeDirectory = claimDir which;
       # root's, and closed to others from the start; claim-link.py gives its
       # group to the node's (CAP_CHOWN), which only passes through it.
-      RuntimeDirectoryMode = "0750";
+      RuntimeDirectoryMode = "0710";
       Restart = "always";
       RestartSec = "2s";
       CapabilityBoundingSet = "CAP_CHOWN";

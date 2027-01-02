@@ -21,8 +21,8 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from types import SimpleNamespace
-from unittest import mock
 
 import serial
 
@@ -138,7 +138,7 @@ class ListenOnceTests(unittest.TestCase):
         states = iter([{"CTS": 0}, {"CTS": 0}, {"CTS": 1}, {"CTS": 1}])
         fake = SimpleNamespace(read=lambda n: b"")
         log = RecordingLog()
-        with mock.patch.object(listen, "modem_lines", side_effect=lambda ser: next(states, {"CTS": 1})):
+        with unittest.mock.patch.object(listen, "modem_lines", side_effect=lambda ser: next(states, {"CTS": 1})):
             listen.listen_once(fake, log, duration=0.05, modem_interval=0.0, echo=False)
         self.assertEqual([line for line in log.lines if line.startswith("MODEM")], ["MODEM CTS=0", "MODEM CTS=1"])
 
@@ -162,7 +162,7 @@ class CommandTests(unittest.TestCase):
     def test_a_single_listen_that_hears_something_reports_it(self):
         ser = loop_with(b"hello")
         log = RecordingLog()
-        with mock.patch.object(listen, "open_readonly", return_value=ser):
+        with unittest.mock.patch.object(listen, "open_readonly", return_value=ser):
             listen.cmd_single(args_for(), log)
         self.assertEqual(log.lines[-1], "-- done: 5 byte(s), printable ratio 100%")
         self.assertFalse(ser.is_open, "the port is closed afterwards")
@@ -176,7 +176,7 @@ class CommandTests(unittest.TestCase):
             return loop_with(heard.get((baud, framing), b""))
 
         log = RecordingLog()
-        with mock.patch.object(listen, "open_readonly", side_effect=opener):
+        with unittest.mock.patch.object(listen, "open_readonly", side_effect=opener):
             listen.cmd_sweep(args_for(bauds=[1200, 9600], framings="8N1,7E1,7O1"), log)
         self.assertIn("-- sweep: 2 baud(s) x 3 framing(s), 0.1s each.", log.lines[0])
         self.assertIn("--   1200 7O1: cannot open (unsupported here)", log.lines)
@@ -196,7 +196,7 @@ class CommandTests(unittest.TestCase):
             return open_loop("loop://", baud, framing)
 
         log = RecordingLog()
-        with mock.patch.object(listen, "open_readonly", side_effect=opener):
+        with unittest.mock.patch.object(listen, "open_readonly", side_effect=opener):
             listen.cmd_sweep(args_for(), log)  # the default bauds and framings
         self.assertEqual(calls[:2], [(300, "8N1"), (300, "7E1")])
         self.assertIn("-- sweep interrupted; partial results follow.", log.lines)
@@ -206,7 +206,7 @@ class CommandTests(unittest.TestCase):
 class MainTests(unittest.TestCase):
     def run_main(self, *argv):
         out = io.StringIO()
-        with mock.patch.object(sys, "argv", ["emco-listen.py", *argv]), contextlib.redirect_stdout(out):
+        with unittest.mock.patch.object(sys, "argv", ["emco-listen.py", *argv]), contextlib.redirect_stdout(out):
             listen.main()
         return out.getvalue()
 
@@ -236,11 +236,11 @@ class MainTests(unittest.TestCase):
 
     def test_ctrl_c_and_serial_errors_end_the_run_with_a_logged_reason(self):
         with in_tempdir():
-            with mock.patch.object(listen, "cmd_single", side_effect=KeyboardInterrupt):
+            with unittest.mock.patch.object(listen, "cmd_single", side_effect=KeyboardInterrupt):
                 self.run_main("--port", "loop://", "--transcript", "c.log")
             with open("c.log") as f:
                 self.assertIn("-- stopped by user.", f.read())
-            with mock.patch.object(listen, "cmd_single", side_effect=serial.SerialException("port vanished")), \
+            with unittest.mock.patch.object(listen, "cmd_single", side_effect=serial.SerialException("port vanished")), \
                     self.assertRaises(SystemExit) as ctx:
                 self.run_main("--port", "loop://", "--transcript", "e.log")
             self.assertEqual(ctx.exception.code, 1)

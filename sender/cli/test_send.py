@@ -26,9 +26,9 @@ import threading
 import time
 import tty
 import unittest
+import unittest.mock
 from pathlib import Path
 from types import SimpleNamespace
-from unittest import mock
 
 _HERE = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location("send", _HERE / "send.py")
@@ -192,9 +192,9 @@ class SendLoopTests(unittest.TestCase):
         self.assertIn("machine: echo G21", out)
 
     def test_settle_pauses_after_each_ack(self):
-        with mock.patch.object(send.time, "sleep") as sleep:
+        with unittest.mock.patch.object(send.time, "sleep") as sleep:
             self.run_blocks([b"ok\n"] * 3, settle=0.25)
-        self.assertEqual(sleep.call_args_list, [mock.call(0.25)] * 3)
+        self.assertEqual(sleep.call_args_list, [unittest.mock.call(0.25)] * 3)
 
     def test_a_machine_holding_xoff_stops_the_run_before_sending(self):
         t = ScriptedTransport()
@@ -206,7 +206,7 @@ class SendLoopTests(unittest.TestCase):
         self.assertEqual(t.written, [])
 
     def test_single_block_asks_before_every_line_and_stops_when_stdin_closes(self):
-        with mock.patch("builtins.input", side_effect=["", EOFError()]) as ask:
+        with unittest.mock.patch("builtins.input", side_effect=["", EOFError()]) as ask:
             (sent, status), t, out = self.run_blocks([b"ok\n", b"ok\n"], single_block=True)
         self.assertEqual((sent, status), (1, 0))
         self.assertEqual(t.written, [b"G21\r"])
@@ -218,7 +218,7 @@ class RunTests(unittest.TestCase):
     def test_a_program_with_nothing_to_send_opens_nothing(self):
         with in_tempdir() as d:
             (d / "empty.ngc").write_text("; nothing\n\n")
-            with quiet() as _, mock.patch.object(send, "open_transport") as opener:
+            with quiet() as _, unittest.mock.patch.object(send, "open_transport") as opener:
                 self.assertEqual(send.run(args_for(file="empty.ngc")), 0)
             opener.assert_not_called()
             self.assertFalse((d / "t.log").exists())
@@ -227,7 +227,7 @@ class RunTests(unittest.TestCase):
         with in_tempdir() as d:
             (d / "p.ngc").write_text("G21\nM30\n")
             out = io.StringIO()
-            with contextlib.redirect_stdout(out), mock.patch.object(send, "open_transport") as opener:
+            with contextlib.redirect_stdout(out), unittest.mock.patch.object(send, "open_transport") as opener:
                 self.assertEqual(send.run(args_for(file="p.ngc", dry_run=True)), 0)
             opener.assert_not_called()
             self.assertIn("would send [src line    2]: 'M30' + CR", out.getvalue())
@@ -237,7 +237,7 @@ class RunTests(unittest.TestCase):
             (d / "p.ngc").write_text("G21\n")
             out = io.StringIO()
             with contextlib.redirect_stdout(out), \
-                    mock.patch.object(send, "open_transport", side_effect=OSError("busy")):
+                    unittest.mock.patch.object(send, "open_transport", side_effect=OSError("busy")):
                 self.assertEqual(send.run(args_for(file="p.ngc", port="/dev/ttyUSB9")), 1)
             self.assertIn("could not open /dev/ttyUSB9: busy", out.getvalue())
 
@@ -247,8 +247,8 @@ class RunTests(unittest.TestCase):
             t = ScriptedTransport()
             out = io.StringIO()
             with contextlib.redirect_stdout(out), \
-                    mock.patch.object(send, "open_transport", return_value=t), \
-                    mock.patch.object(send, "_send_blocks", side_effect=KeyboardInterrupt):
+                    unittest.mock.patch.object(send, "open_transport", return_value=t), \
+                    unittest.mock.patch.object(send, "_send_blocks", side_effect=KeyboardInterrupt):
                 self.assertEqual(send.run(args_for(file="p.ngc", port="/dev/null")), 130)
             self.assertEqual(t.written, [send.STOP_SEQUENCE])
             self.assertTrue(t.closed)
@@ -299,7 +299,7 @@ class PtyEndToEndTests(unittest.TestCase):
             thread = threading.Thread(target=machine, daemon=True)
             thread.start()
             out = io.StringIO()
-            with contextlib.redirect_stdout(out), mock.patch.object(send, "HAVE_PYSERIAL", False):
+            with contextlib.redirect_stdout(out), unittest.mock.patch.object(send, "HAVE_PYSERIAL", False):
                 status = send.run(args_for(file="p.ngc", port=port, timeout=5.0, transcript="run.log"))
             thread.join(5)
             os.close(slave)
@@ -317,7 +317,7 @@ class PtyEndToEndTests(unittest.TestCase):
 class MainTests(unittest.TestCase):
     def call_main(self, argv):
         err = io.StringIO()
-        with mock.patch.object(sys, "argv", ["send.py", *argv]), contextlib.redirect_stderr(err), quiet():
+        with unittest.mock.patch.object(sys, "argv", ["send.py", *argv]), contextlib.redirect_stderr(err), quiet():
             with self.assertRaises(SystemExit) as ctx:
                 send.main()
         return ctx.exception.code, err.getvalue()

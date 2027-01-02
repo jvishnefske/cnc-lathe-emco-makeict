@@ -2,8 +2,8 @@
 
 One per node, as root, in a unit of its own (emco-mesh-claim-link-<node>,
 kd240/nix/mesh.nix, claimLink). In DIR (/run/emco-mesh-claim-<node>: root's,
-0750, its group the node's, so the node passes through it and nobody else
-looks in):
+0710, its group the node's, so the node passes through it and nobody, the
+node included, can list it):
 
   tty   a symlink to the slave of a PTY this process owns: the node's
         MW_POSIX_NODE_LOCAL_SERIAL. The slave is handed to the node's user
@@ -106,11 +106,12 @@ class Link:
         self.allow = set(allow) if allow else {os.geteuid()}
         pw = pwd.getpwnam(owner) if owner is not None else None
         # The directory stays this process's. The node only passes through
-        # it to its tty, so its group gets search and read and nobody else
-        # gets anything; with no owner it is this process's alone.
+        # it to its tty (path lookup needs search only), so its group gets
+        # search, not read, and nobody else gets anything; with no owner it
+        # is this process's alone.
         if pw is not None:
             os.chown(self.dir, -1, pw.pw_gid)
-            os.chmod(self.dir, 0o750)
+            os.chmod(self.dir, 0o710)
         else:
             os.chmod(self.dir, 0o700)
         self.master, self.slave = pty.openpty()
@@ -204,6 +205,8 @@ class Link:
                 n = self.client.send(self.to_client)
                 del self.to_client[:n]
             except BlockingIOError:
+                # The client's socket buffer is full: the bytes stay queued
+                # for the next round of select().
                 pass
             except OSError as e:
                 self.drop_client(str(e))
@@ -212,6 +215,7 @@ class Link:
                 n = os.write(self.master, self.to_node)
                 del self.to_node[:n]
             except BlockingIOError:
+                # The pty is full: the bytes stay queued for the next round.
                 pass
 
     def _poll_once(self):
@@ -242,6 +246,7 @@ class Link:
             try:
                 os.unlink(p)
             except FileNotFoundError:
+                # Already gone (never made, or removed by hand): nothing to do.
                 pass
 
 

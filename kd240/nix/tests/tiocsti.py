@@ -28,3 +28,5 @@ except OSError as e:
     print(f"tiocsti: {errno.errorcode.get(e.errno, e.errno)}")
 else:
     print("tiocsti: ok")
+finally:
+    os.close(fd)

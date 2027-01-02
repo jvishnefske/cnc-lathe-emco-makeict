@@ -86,10 +86,12 @@ pkgs.testers.runNixOSTest {
         machine.fail(f"journalctl -u {node} | grep -q 'NO CLAIM LINK'")
 
         # Who owns what.
-        # The dir is root's, its group the node's (it passes through to its
-        # tty), and nobody else can look in.
-        machine.succeed(f"test \"$(stat -c '%U %G %a' {d})\" = 'root {owner[which]} 750'")
+        # The dir is root's, its group the node's with search only (it
+        # passes through to its tty), and nobody can look in, the node
+        # included.
+        machine.succeed(f"test \"$(stat -c '%U %G %a' {d})\" = 'root {owner[which]} 710'")
         machine.fail(as_user("alice", f"${pkgs.coreutils}/bin/ls {d}"))
+        machine.fail(as_user(owner[which], f"${pkgs.coreutils}/bin/ls {d}"))
         machine.succeed(as_user(owner[which], f"${pkgs.coreutils}/bin/test -r {d}/tty -a -w {d}/tty"))
         machine.succeed(f"test \"$(stat -c '%U %a %F' {d}/sock)\" = 'root 600 socket'")
         machine.succeed(f"test \"$(stat -L -c '%U %a' {d}/tty)\" = '{owner[which]} 600'")

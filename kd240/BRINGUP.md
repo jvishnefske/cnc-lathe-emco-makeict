@@ -78,8 +78,8 @@ port on the KD240:
   publication to its local link as well.
 * It forwards to a socket beside the PTY, `/run/emco-mesh-claim-<node>/sock`,
   that only root can use: root:root 0600 in a directory that is root's,
-  0750, with the node's group (the node passes through it to its tty and
-  nobody else looks in; the daemon works under `/run` only), and the
+  0710, with the node's group (the node passes through it to its tty and
+  nobody, the node included, can list it; the daemon works under `/run` only), and the
   daemon also checks every client's uid (`SO_PEERCRED`) and closes anyone
   but root.
 * **One uid per node.** The unit node runs as `mw-posix-node` and the

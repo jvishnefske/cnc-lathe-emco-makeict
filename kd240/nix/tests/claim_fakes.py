@@ -43,6 +43,14 @@ def read_line(fd, timeout):
 
 def node(path, state):
     fd = open_port(path)
+    try:
+        _serve(fd, state)
+    finally:
+        os.close(fd)
+
+
+def _serve(fd, state):
+    """Answer trust info/claim lines on fd until the test kills the fake."""
     pending = b""
     while True:
         chunk = os.read(fd, 256)
@@ -81,8 +89,11 @@ def mwctl(args):
         print(f"fake mwctl: {rest}", file=sys.stderr)
         return 2
     fd = open_port(port)
-    os.write(fd, req.encode() + b"\n")
-    reply = read_line(fd, timeout)
+    try:
+        os.write(fd, req.encode() + b"\n")
+        reply = read_line(fd, timeout)
+    finally:
+        os.close(fd)
     if reply is None:
         print("mwctl: timed out", file=sys.stderr)
         return 1
